@@ -1,0 +1,93 @@
+{
+  "D1_interactions": {
+    "n_interactions": 5290,
+    "n_users": 320,
+    "n_items": 60,
+    "density": 0.2755,
+    "noise_count": 264,
+    "noise_ratio": 0.0499,
+    "action_dist": {
+      "click": 3987,
+      "collect": 1303
+    },
+    "user_inter_min": 0,
+    "user_inter_median": 11.0,
+    "user_inter_mean": 16.53,
+    "user_inter_max": 60,
+    "cold_users_lt3_total": 10,
+    "zero_inter_users": 1
+  },
+  "D2_texts": {
+    "n_texts": 900,
+    "label_dist": {
+      "privacy": 140,
+      "abuse": 170,
+      "ad": 190,
+      "normal": 400
+    },
+    "label_source_dist": {
+      "groupA": 824,
+      "groupB": 76
+    },
+    "groupB_ratio": 0.0844,
+    "groupA_consistency_with_content": 1.0,
+    "groupB_consistency_with_content": 0.0,
+    "overall_consistency": 0.9156,
+    "cohen_kappa_overall": 0.8798,
+    "conflict_count": 76,
+    "top_conflicts": [
+      {
+        "annotated": "normal",
+        "content_intent": "abuse",
+        "count": 15
+      },
+      {
+        "annotated": "normal",
+        "content_intent": "ad",
+        "count": 13
+      },
+      {
+        "annotated": "abuse",
+        "content_intent": "normal",
+        "count": 9
+      },
+      {
+        "annotated": "ad",
+        "content_intent": "abuse",
+        "count": 9
+      },
+      {
+        "annotated": "privacy",
+        "content_intent": "abuse",
+        "count": 6
+      },
+      {
+        "annotated": "abuse",
+        "content_intent": "ad",
+        "count": 5
+      }
+    ]
+  },
+  "D3_social": {
+    "n_edges": 971,
+    "avg_degree": 6.07,
+    "max_degree": 15,
+    "isolated_users": 0,
+    "same_group_edge_ratio": 0.7642,
+    "weight_mean": 0.6459,
+    "cold_users_with_friends": "10/10",
+    "cold_users_avg_degree": 6.3
+  },
+  "D4_context": {
+    "n_rows": 5290,
+    "aligned_with_interactions": true,
+    "is_weekend_equals_hour_ge_18_ratio": 1.0,
+    "evening_ratio": 0.252,
+    "device_dist": {
+      "ios": 1799,
+      "android": 1445,
+      "web": 2046
+    },
+    "naming_issue": "context.csv 中字段 is_weekend 实际按 hour>=18 计算(是否晚间)，非是否周末"
+  }
+}
