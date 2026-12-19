@@ -30,7 +30,18 @@ for a, b, w in D.social_edges(DATA["social"], N_U):
 
 app = FastAPI(title="Campus Rec & Moderation")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE, "app", "static")), name="static")
-ENGINE = {"rec": None, "llm": llm_client.LLMClient(), "cache": {}, "audit": []}
+ENGINE = {"rec": None, "llm": llm_client.LLMClient(), "cache": {}, "audit": [], "perf": []}
+
+PERF_MAX = 5000
+
+
+def _perf(kind, t0, **phases):
+    """记录单次推荐请求的耗时分解(仅保留最近 PERF_MAX 条)。"""
+    rec = {"kind": kind, "total_ms": round((time.perf_counter() - t0) * 1000, 3)}
+    rec.update({k: round(v * 1000, 3) for k, v in phases.items()})
+    ENGINE["perf"].append(rec)
+    if len(ENGINE["perf"]) > PERF_MAX:
+        del ENGINE["perf"][: PERF_MAX // 2]
 
 
 @app.on_event("startup")
@@ -68,15 +79,19 @@ def publish(body: dict):
 @app.get("/api/recommend")
 def recommend(user_id: str, k: int = 10):
     """给指定用户返回 Top-K 推荐, 并附可核验的理由。"""
+    t0 = time.perf_counter()
     if user_id not in {u["user_id"] for u in DATA["users"]}:
         raise HTTPException(404, "user not found")
     ck = f"{user_id}:{k}"
     if ck in ENGINE["cache"]:
+        _perf("hit", t0)
         return JSONResponse(ENGINE["cache"][ck])
     i = int(user_id[1:]) - 1
+    t1 = time.perf_counter()
     S = ENGINE["rec"].score(R)
     # 过滤掉该用户已经交互过的内容, 只保留未读候选
     cand = [j for j in np.argsort(S[i])[::-1] if R[i, j] == 0][:k]
+    t2 = time.perf_counter()
     items = {it["item_id"]: it for it in DATA["items"]}
     out = []
     for j in cand:
@@ -85,7 +100,9 @@ def recommend(user_id: str, k: int = 10):
         out.append({"item_id": it["item_id"], "title": it["title"],
                     "category": it["category"], "score": round(float(S[i, j]), 4),
                     "reason": ENGINE["llm"].explain(user_id, it["title"], reason)})
+    t3 = time.perf_counter()
     ENGINE["cache"][ck] = out
+    _perf("miss", t0, score_ms=t2 - t1, explain_ms=t3 - t2, build_ms=time.perf_counter() - t3)
     return JSONResponse(out)
 
 
@@ -94,11 +111,39 @@ def audit(limit: int = 20):
     return ENGINE["audit"][-limit:]
 
 
+def _pct(xs, p):
+    if not xs:
+        return None
+    xs = sorted(xs)
+    return round(xs[min(len(xs) - 1, int(len(xs) * p / 100))], 3)
+
+
+@app.get("/api/perf")
+def perf():
+    """推荐接口的 P50/P95/P99 耗时分解与缓存命中率。"""
+    recs = ENGINE["perf"]
+    hits = [r for r in recs if r["kind"] == "hit"]
+    miss = [r for r in recs if r["kind"] == "miss"]
+    return {
+        "n_requests": len(recs),
+        "hit_rate": round(len(hits) / len(recs), 4) if recs else 0.0,
+        "hit_p50_ms": _pct([r["total_ms"] for r in hits], 50),
+        "hit_p95_ms": _pct([r["total_ms"] for r in hits], 95),
+        "miss_total_p50_ms": _pct([r["total_ms"] for r in miss], 50),
+        "miss_total_p95_ms": _pct([r["total_ms"] for r in miss], 95),
+        "miss_score_p95_ms": _pct([r.get("score_ms") for r in miss], 95),
+        "miss_explain_p95_ms": _pct([r.get("explain_ms") for r in miss], 95),
+        "miss_build_p95_ms": _pct([r.get("build_ms") for r in miss], 95),
+        "llm_calls": ENGINE["llm"].calls,
+    }
+
+
 @app.get("/api/stats")
 def stats():
-    return {"users": N_U, "items": N_I, "interactions": len(DATA["inter"]),
+    return {"users": N_U, "items": len(DATA["items"]), "interactions": len(DATA["inter"]),
             "llm_backend": ENGINE["llm"].backend, "llm_model": ENGINE["llm"].model,
-            "warm_sec": ENGINE.get("warm_sec"), "cache_size": len(ENGINE["cache"])}
+            "warm_sec": ENGINE.get("warm_sec"), "cache_size": len(ENGINE["cache"]),
+            "llm_calls": ENGINE["llm"].calls}
 
 
 if __name__ == "__main__":
