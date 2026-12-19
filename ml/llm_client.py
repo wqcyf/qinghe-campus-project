@@ -109,3 +109,31 @@ class LLMClient:
             {"role": "user", "content": f"用户 {user_id} 被推荐《{item_title}》, 依据: {reason}"},
         ], max_tokens=64)
         return raw.strip().strip('"')
+
+    def explain_batch(self, user_id, items):
+        """一次请求为整页 Top-K 生成解释, 返回与 items 等长的理由列表。
+
+        原实现每件物品各调一次 explain, 真实后端下每页产生 k 次 HTTP 调用;
+        这里合并为单次请求(mock 走规则, 不产生调用)。解析失败时逐条回退。
+        """
+        if self.backend == "mock":
+            return [self._mock_explain(user_id, it["title"], it["reason"])
+                    for it in items]
+        payload = [{"title": it["title"], "basis": it["reason"]} for it in items]
+        raw = self.chat([
+            {"role": "system", "content": "你是推荐系统解释生成器。输入是推荐列表的 JSON 数组, "
+                                          "对每条推荐用一句不超过 40 字的中文说明理由, 不要编造事实。"
+                                          "只输出等长的字符串 JSON 数组。"},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ], max_tokens=512)
+        try:
+            arr = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
+            if isinstance(arr, list) and len(arr) == len(items):
+                return [str(x).strip().strip('"') for x in arr]
+        except (ValueError, json.JSONDecodeError):
+            pass
+        return [self.explain(user_id, it["title"], it["reason"]) for it in items]
+
+    def _mock_explain(self, user_id, item_title, reason):
+        """离线规则替身, 输出与线上 explain 一致格式的一句话理由。"""
+        return f"因为你关注{reason}，所以为你推荐。"
