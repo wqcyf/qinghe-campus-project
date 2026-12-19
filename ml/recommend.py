@@ -90,10 +90,13 @@ class SocialMF:
                     err = R[i, j] - self.P_[i] @ self.Q_[j]
                     self.P_[i] += self.lr * (err * self.Q_[j] - self.lam * self.P_[i])
                     self.Q_[j] += self.lr * (err * self.P_[i] - self.lam * self.Q_[j])
-                # 社交正则: 让关系紧密的用户向量彼此靠近
+                # 社交正则: 让关系紧密的用户向量彼此靠近。
+                # 目标含 alpha * sum_ij W_ij ||P_i - P_j||^2, 对 P_i 的梯度为
+                # 2*alpha*(D_i*P_i - W_i·P) = 2*alpha*diff, 梯度下降应做减法;
+                # 原实现是加法(梯度上升), 会把好友向量推远, 与注释相反。
                 if D[i] > 0:
                     diff = (W[i][:, None] * (self.P_[i] - self.P_)).sum(axis=0)
-                    self.P_[i] += self.lr * self.alpha * diff
+                    self.P_[i] -= self.lr * self.alpha * diff
         return self
 
     def score(self, R):
