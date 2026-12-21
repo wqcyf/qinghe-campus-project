@@ -33,12 +33,17 @@ class LogisticRegression:
         self.w_ = np.zeros((d, self.n_cls_))
         self.b_ = np.zeros(self.n_cls_)
         Y = _onehot(y, self.n_cls_)
+        # 记录每个 epoch 的目标值(交叉熵 + 0.5*l2*||w||^2), 用于收敛曲线
+        self.history_ = []
         for _ in range(self.epochs):
             P = _softmax(X @ self.w_ + self.b_)
             err = P - Y
             # 权重衰减项保证参数不会无限增长
             self.w_ -= self.lr * (X.T @ err + self.l2 * self.w_)
             self.b_ -= self.lr * err.mean(axis=0)
+            P2 = _softmax(X @ self.w_ + self.b_)  # 更新后的目标值, 曲线按迭代后状态记录
+            ce = -(Y * np.log(P2 + 1e-12)).sum() / n
+            self.history_.append(float(ce + 0.5 * self.l2 * (self.w_ ** 2).sum()))
         return self
 
     def predict(self, X):
