@@ -77,11 +77,12 @@ class SocialMF:
         self.k, self.epochs, self.lr = k, epochs, lr
         self.lam, self.alpha, self.seed = lam, alpha, seed
 
-    def fit(self, R, W):
+    def fit(self, R, W, P0=None, Q0=None):
+        """P0/Q0: 可选初始嵌入(如社交邻居预热改进实验), 默认随机初始化。"""
         rng = np.random.default_rng(self.seed)
         n, m = R.shape
-        self.P_ = rng.normal(0, 0.1, (n, self.k))
-        self.Q_ = rng.normal(0, 0.1, (m, self.k))
+        self.P_ = P0.copy() if P0 is not None else rng.normal(0, 0.1, (n, self.k))
+        self.Q_ = Q0.copy() if Q0 is not None else rng.normal(0, 0.1, (m, self.k))
         D = W.sum(axis=1)
         for _ in range(self.epochs):
             for i in range(n):
