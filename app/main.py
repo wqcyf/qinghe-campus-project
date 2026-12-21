@@ -149,16 +149,37 @@ def recommend(user_id: str, k: int = 10):
     cand = [j for j in np.argsort(scores)[::-1] if R[i, j] == 0][:k]
     t2 = time.perf_counter()
     items = {it["item_id"]: it for it in DATA["items"]}
+    read_idx = np.where(R[i] > 0)[0]
+    Sim = ENGINE["rec"].S_  # 物品相似度矩阵(评分 = R @ S, 见 ml/recommend.ItemKNN)
     recs = []
     for j in cand:
         it = items[f"i{j + 1:04d}"]
         boosted = float(ENGINE["boost"][j]) > 0
+        if boosted:
+            # 曝光加成项: 理由与依据指向"新发布"这一可查事实
+            recs.append({"item_id": it["item_id"], "title": it["title"],
+                         "category": it["category"],
+                         "score": round(float(S[i, j]) + float(ENGINE["boost"][j]), 4),
+                         "reason": "刚发布的新内容, 正在优先曝光",
+                         "evidence": []})
+            continue
+        # 协同过滤依据: 找对该候选贡献最大的已读物品(与评分公式 R@S 完全一致)
+        contribs = sorted(((k, float(Sim[k, j])) for k in read_idx if Sim[k, j] > 0),
+                          key=lambda t: -t[1])[:2]
+        if contribs:
+            src_items = [items[f"i{k + 1:04d}"] for k, _ in contribs]
+            basis = ("你读过《" + "》《".join(s["title"] for s in src_items) +
+                     "》,与本条相似")
+            evidence = [{"item_id": s["item_id"], "title": s["title"],
+                         "similarity": round(sim, 4)} for s, (_, sim) in
+                        zip(src_items, contribs)]
+        else:
+            basis = f"与你关注方向相近的《{it['category']}》内容"
+            evidence = []
         recs.append({"item_id": it["item_id"], "title": it["title"],
                      "category": it["category"],
-                     "score": round(float(S[i, j]) + float(ENGINE["boost"][j]), 4),
-                     # 曝光加成项给出与协同过滤不同的、同样可核验的理由
-                     "reason": ("刚发布的新内容, 正在优先曝光"
-                                if boosted else f"与你关注方向相近的《{it['category']}》内容")})
+                     "score": round(float(S[i, j]), 4),
+                     "reason": basis, "evidence": evidence})
     # 整页解释一次生成(真实后端 k 次调用 -> 1 次)
     reasons = ENGINE["llm"].explain_batch(user_id, recs)
     for r, reason in zip(recs, reasons):

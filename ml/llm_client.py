@@ -135,5 +135,5 @@ class LLMClient:
         return [self.explain(user_id, it["title"], it["reason"]) for it in items]
 
     def _mock_explain(self, user_id, item_title, reason):
-        """离线规则替身, 输出与线上 explain 一致格式的一句话理由。"""
-        return f"因为你关注{reason}，所以为你推荐。"
+        """离线规则替身: 把依据(basis)套成一句面向用户的完整理由。"""
+        return f"因为{reason}，所以为你推荐。"
