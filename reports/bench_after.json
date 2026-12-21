@@ -1,0 +1,32 @@
+{
+  "cmd": "bench_recommend --n 1000 --k 10 --hot u0100 --url http://127.0.0.1:8000",
+  "e2e_ms": {
+    "mean": 0.628,
+    "p50": 0.588,
+    "p95": 0.904,
+    "p99": 1.124,
+    "max": 14.706
+  },
+  "server_perf": {
+    "n_requests": 1200,
+    "hit_rate": 0.7933,
+    "hit_p50_ms": 0.019,
+    "hit_p95_ms": 0.03,
+    "miss_total_p50_ms": 0.077,
+    "miss_total_p95_ms": 0.108,
+    "miss_score_p95_ms": 0.04,
+    "miss_explain_p95_ms": 0.033,
+    "miss_build_p95_ms": 0.002,
+    "llm_calls": 0
+  },
+  "server_stats": {
+    "users": 320,
+    "items": 60,
+    "interactions": 5290,
+    "llm_backend": "mock",
+    "llm_model": "Qwen2.5-7B-Instruct",
+    "warm_sec": 0.0,
+    "cache_size": 248,
+    "llm_calls": 0
+  }
+}
