@@ -12,13 +12,18 @@ def _read(path):
 
 
 def load_all(data_dir="data"):
+    ctx = _read(os.path.join(data_dir, "context.csv"))
+    # scripts/gen_data.py 中 context.csv 的 is_weekend 列实际按 hour >= 18 计算(是否晚间)，
+    # 在加载层补充规范字段 is_evening，同时保留原字段以兼容旧调用。
+    for row in ctx:
+        row["is_evening"] = row.get("is_weekend", "0")
     return {
         "users": _read(os.path.join(data_dir, "users.csv")),
         "items": _read(os.path.join(data_dir, "items.csv")),
         "social": _read(os.path.join(data_dir, "social.csv")),
         "inter": _read(os.path.join(data_dir, "interactions.csv")),
         "texts": _read(os.path.join(data_dir, "texts.csv")),
-        "context": _read(os.path.join(data_dir, "context.csv")),
+        "context": ctx,
     }
 
 
@@ -39,14 +44,23 @@ def train_test_split(rows, test_ratio=0.2, seed=42):
     return [rows[i] for i in idx[:cut]], [rows[i] for i in idx[cut:]]
 
 
-def build_text_matrix(texts):
-    """词袋 + 二元特征, 返回 X, y, vocab。"""
+def _extract_tokens(text, use_bigram=True):
+    """抽取单字词袋特征，并按需附加相邻字符二元(bigram)特征。"""
+    tokens = list(text)
+    if use_bigram and len(text) >= 2:
+        tokens.extend(text[i:i + 2] for i in range(len(text) - 1))
+    return tokens
+
+
+def build_text_matrix(texts, use_bigram=True):
+    """单字词袋 + 可选二元(bigram)特征, 返回 (X, y, vocab, labels)。"""
+    all_tokens = [_extract_tokens(t["text"], use_bigram=use_bigram) for t in texts]
     vocab = {w: i for i, w in enumerate(
-        sorted({c for t in texts for c in t["text"]}))}
+        sorted({tok for toks in all_tokens for tok in toks}))}
     X = np.zeros((len(texts), len(vocab)), dtype=np.float32)
-    for i, t in enumerate(texts):
-        for c in t["text"]:
-            X[i, vocab[c]] += 1.0
+    for i, toks in enumerate(all_tokens):
+        for tok in toks:
+            X[i, vocab[tok]] += 1.0
     labels = sorted({t["label"] for t in texts})
     y = np.array([labels.index(t["label"]) for t in texts])
     return X, y, vocab, labels

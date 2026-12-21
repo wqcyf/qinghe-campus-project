@@ -1,0 +1,141 @@
+{
+  "config": {
+    "k": 16,
+    "leave_out": "0.2/42",
+    "model_seed": 42,
+    "pipeline": "gen_data(seed=20260101) -> _leave_out(0.2,42) -> fit(seed=42)"
+  },
+  "1_reproduce": {
+    "socialmf_buggy": {
+      "p@10": 0.1422,
+      "cold_p@10": 0.01,
+      "cold_users": 20,
+      "sec": 1.3
+    },
+    "socialmf_fixed": {
+      "p@10": 0.195,
+      "cold_p@10": 0.03,
+      "cold_users": 20,
+      "sec": 1.3
+    }
+  },
+  "2_alpha_grid": {
+    "alpha=0.0": {
+      "p@10": 0.1781,
+      "cold_p@10": 0.02,
+      "cold_users": 20,
+      "sec": 1.3
+    },
+    "alpha=0.2": {
+      "p@10": 0.1878,
+      "cold_p@10": 0.02,
+      "cold_users": 20,
+      "sec": 1.3
+    },
+    "alpha=0.4": {
+      "p@10": 0.1912,
+      "cold_p@10": 0.025,
+      "cold_users": 20,
+      "sec": 1.3
+    },
+    "alpha=0.6": {
+      "p@10": 0.195,
+      "cold_p@10": 0.03,
+      "cold_users": 20,
+      "sec": 1.3
+    },
+    "alpha=0.8": {
+      "p@10": 0.1975,
+      "cold_p@10": 0.045,
+      "cold_users": 20,
+      "sec": 1.7
+    },
+    "alpha=1.0": {
+      "p@10": 0.1969,
+      "cold_p@10": 0.04,
+      "cold_users": 20,
+      "sec": 1.6
+    },
+    "alpha=2.0": {
+      "p@10": 0.1925,
+      "cold_p@10": 0.035,
+      "cold_users": 20,
+      "sec": 1.6
+    }
+  },
+  "3_epochs_grid": {
+    "epochs=20": {
+      "p@10": 0.1753,
+      "cold_p@10": 0.02,
+      "cold_users": 20,
+      "sec": 0.8
+    },
+    "epochs=40": {
+      "p@10": 0.195,
+      "cold_p@10": 0.03,
+      "cold_users": 20,
+      "sec": 1.6
+    },
+    "epochs=60": {
+      "p@10": 0.205,
+      "cold_p@10": 0.045,
+      "cold_users": 20,
+      "sec": 2.4
+    }
+  },
+  "4_cold_profile": {
+    "n_cold_users": 20,
+    "cold_avg_train_inter": 1.45,
+    "cold_avg_degree": 4.146,
+    "all_avg_degree": 3.92,
+    "cold_friends_avg_train_inter": 13.002,
+    "all_friends_avg_train_inter": 13.178
+  },
+  "5a_social_warmstart": {
+    "p@10": 0.1872,
+    "cold_p@10": 0.03,
+    "cold_users": 20,
+    "sec": 1.7
+  },
+  "5b_popularity_hybrid": {
+    "p@10": 0.195,
+    "cold_p@10": 0.03,
+    "cold_users": 20,
+    "note": "仅冷启动用户分数混合(0.5*minmax(SocialMF) + 0.5*归一化热门)"
+  },
+  "5c_social_projection": {
+    "p@10": 0.2047,
+    "cold_p@10": 0.035,
+    "cold_users": 20,
+    "note": "alpha=0.8, epochs=60 收敛后, 冷启动用户 P_i = 好友嵌入加权均值"
+  },
+  "5d_warmstart_best": {
+    "p@10": 0.1972,
+    "cold_p@10": 0.035,
+    "cold_users": 20,
+    "sec": 2.5
+  },
+  "5e_hybrid_best": {
+    "p@10": 0.2044,
+    "cold_p@10": 0.03,
+    "cold_users": 20
+  },
+  "5f_social_propagation": {
+    "p@10": 0.2044,
+    "cold_p@10": 0.03,
+    "cold_users": 20,
+    "note": "冷用户分数 = sum_f W[i,f]*Rtr[f](好友交互向量加权和, 非冷用户用 SocialMF@best)"
+  },
+  "ref_itemknn_popularity": {
+    "itemknn": {
+      "p@10": 0.2153,
+      "cold_p@10": 0.045,
+      "cold_users": 20
+    },
+    "popularity": {
+      "p@10": 0.1278,
+      "cold_p@10": 0.03,
+      "cold_users": 20
+    }
+  }
+}
