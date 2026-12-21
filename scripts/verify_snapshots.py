@@ -1,5 +1,5 @@
 """复核三个版本的课程实验。运行 python scripts/verify_snapshots.py。
-需要完整 Git 历史（含同学的 feat/recommend-fix）。所有试跑均在临时目录。
+需要包含这三个提交的完整 dev 历史。所有试跑均在临时目录。
 """
 import io
 import json
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMMITS = {
     "baseline": "50aef734630d937e984dc80f63a4c51361b5dcbb",
     "data_audit": "515007bef6e5d30355c3b237a7ba86da10daae4b",
-    "recommend_fix": "0dbc897bffb27180ddb0487fd483c3c6c4d4c632",
+    "recommend_fix": "3eb21519fb361245eb9bc12fe42a976c1700f188",
 }
 
 
@@ -66,6 +66,11 @@ def check_feed(web, check_sources):
             "seen": sum(int(row[int(r["item_id"][1:]) - 1]) for r in records),
             "zero_scores": sum(r["score"] == 0 for r in records),
         }
+        if check_sources:
+            sources = [e["item_id"] for r in records for e in r["evidence"]]
+            summary["examples"][uid]["references"] = len(sources)
+            summary["examples"][uid]["references_in_history"] = sum(
+                int(row[int(item_id[1:]) - 1] > 0) for item_id in sources)
     if check_sources:
         model = web.ENGINE["rec"]
         # 分别输入只读过一个物品的用户，直接从原评分函数获得每个来源的真实贡献。

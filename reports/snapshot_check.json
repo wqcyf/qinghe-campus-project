@@ -16,7 +16,7 @@
   "commits": {
     "baseline": "50aef734630d937e984dc80f63a4c51361b5dcbb",
     "data_audit": "515007bef6e5d30355c3b237a7ba86da10daae4b",
-    "recommend_fix": "0dbc897bffb27180ddb0487fd483c3c6c4d4c632"
+    "recommend_fix": "3eb21519fb361245eb9bc12fe42a976c1700f188"
   },
   "baseline": {
     "identical_csv": [
@@ -530,19 +530,25 @@
           "history": 21,
           "returned": 10,
           "seen": 0,
-          "zero_scores": 0
+          "zero_scores": 0,
+          "references": 20,
+          "references_in_history": 20
         },
         "u0320": {
           "history": 0,
           "returned": 10,
           "seen": 0,
-          "zero_scores": 10
+          "zero_scores": 10,
+          "references": 0,
+          "references_in_history": 0
         },
         "u0001": {
           "history": 60,
           "returned": 0,
           "seen": 0,
-          "zero_scores": 0
+          "zero_scores": 0,
+          "references": 0,
+          "references_in_history": 0
         }
       },
       "recommendations": 3079,
