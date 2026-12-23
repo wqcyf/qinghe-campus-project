@@ -1,4 +1,5 @@
 """校园文本的离线判定与证据定位。规则顺序与课程基线一致。"""
+import json
 import re
 
 
@@ -39,3 +40,47 @@ def with_offsets(text, result):
     start = text.index(evidence) if evidence else None
     end = start + len(evidence) if evidence else None
     return {**result, "evidence_start": start, "evidence_end": end}
+
+
+class InvalidResult(ValueError):
+    """只保留固定的错误原因，避免将原始模型回复写入审核记录。"""
+
+
+def _unique_fields(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise InvalidResult("duplicate_field")
+        obj[key] = value
+    return obj
+
+
+def parse_result(raw, text):
+    """校验模型给出的完整对象，保留通过验证的原始证据。"""
+    if not isinstance(raw, str):
+        raise InvalidResult("invalid_json")
+    try:
+        obj = json.loads(raw, object_pairs_hook=_unique_fields)
+    except InvalidResult:
+        raise
+    except (ValueError, RecursionError):
+        raise InvalidResult("invalid_json") from None
+    if not isinstance(obj, dict) or set(obj) != {"label", "confidence", "evidence"}:
+        raise InvalidResult("invalid_fields")
+    label, score, span = obj["label"], obj["confidence"], obj["evidence"]
+    if not isinstance(label, str) or (label != "normal" and label not in RULES):
+        raise InvalidResult("invalid_label")
+    # 排除布尔值，区间比较同时拒绝 NaN 和正负无穷。
+    if type(score) not in (int, float) or not 0 <= score <= 1:
+        raise InvalidResult("invalid_confidence")
+    if not isinstance(span, str):
+        raise InvalidResult("invalid_evidence")
+    if label == "normal":
+        if span != "":
+            raise InvalidResult("invalid_evidence")
+    elif not span.strip() or span not in text:
+        raise InvalidResult("invalid_evidence")
+    elif RULES[label].search(text) and not RULES[label].search(span):
+        # 能定位该类触发词时，拒绝原文中与该判定无关的片段。
+        raise InvalidResult("missing_trigger")
+    return obj
