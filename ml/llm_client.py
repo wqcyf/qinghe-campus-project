@@ -11,9 +11,11 @@
   LLM_BACKEND=local LLM_BASE_URL=http://127.0.0.1:8000/v1 LLM_MODEL=Qwen2.5-7B-Instruct
   LLM_API_KEY=sk-xxx
 """
+import http.client
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -21,6 +23,11 @@ if __package__:
     from .moderation import InvalidResult, extract_evidence, offline_result, parse_result, with_offsets
 else:  # 兼容 python ml/train.py 和 python app/main.py
     from moderation import InvalidResult, extract_evidence, offline_result, parse_result, with_offsets
+
+MAX_RETRIES = 2
+MODERATION_TIMEOUT = 5
+RESPONSE_ERRORS = (KeyError, IndexError, TypeError, ValueError, RecursionError)
+NETWORK_ERRORS = (OSError, http.client.HTTPException)
 
 PROFILES = {
     "dashscope": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen2.5-7b-instruct"),
@@ -43,24 +50,30 @@ def _post_json(url, payload, api_key, timeout=30):
 class LLMClient:
     def __init__(self, backend=None, base_url=None, model=None, api_key=None):
         self.backend = (backend or os.getenv("LLM_BACKEND", "mock")).lower()
-        default_url, default_model = PROFILES.get(self.backend, PROFILES["mock"] if "mock" in PROFILES else PROFILES["local"])
+        default_url, default_model = PROFILES.get(self.backend, PROFILES["local"])
         self.base_url = (base_url or os.getenv("LLM_BASE_URL") or default_url).rstrip("/")
         self.model = model or os.getenv("LLM_MODEL") or default_model
         self.api_key = api_key or os.getenv("LLM_API_KEY", "EMPTY")
         self.calls = 0
 
     # ---------- 低层 ----------
-    def chat(self, messages, temperature=0.2, max_tokens=512):
+    def chat(self, messages, temperature=0.2, max_tokens=512, *, for_moderation=False):
+        """审核交给上层统一重试。推荐解释仍保留原来的离线回退。"""
         self.calls += 1
         if self.backend == "mock":
             return self._mock(messages)
         payload = {"model": self.model, "messages": messages,
                    "temperature": temperature, "max_tokens": max_tokens}
         try:
-            data = _post_json(f"{self.base_url}/chat/completions", payload, self.api_key)
-            return data["choices"][0]["message"]["content"]
-        except (urllib.error.URLError, TimeoutError, KeyError, ValueError):
-            # 线上模型不可用时自动降级, 保证课堂演示不中断
+            data = _post_json(f"{self.base_url}/chat/completions", payload, self.api_key,
+                              timeout=MODERATION_TIMEOUT if for_moderation else 30)
+            content = data["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("empty response")
+            return content
+        except (NETWORK_ERRORS + RESPONSE_ERRORS):
+            if for_moderation:
+                raise
             return self._mock(messages)
 
     def _mock(self, messages):
@@ -85,11 +98,45 @@ class LLMClient:
             )},
             {"role": "user", "content": text},
         ]
-        try:
-            obj = parse_result(self.chat(messages, temperature=0), text)
-        except InvalidResult:
-            obj = offline_result(text)
-        return with_offsets(text, obj)
+        errors = []
+        original_prompt = messages[0]["content"]
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                raw = self.chat(messages, temperature=0, for_moderation=True)
+                obj = parse_result(raw, text)
+                return self._audit_record(text, obj, errors, attempt, fallback=False)
+            except InvalidResult as exc:
+                errors.append(str(exc))
+                # 不回传上次的错误内容，避免把虚构片段引入下一轮。
+                messages[0] = {"role": "system", "content": original_prompt + (
+                    f" 请重新核对，第 {attempt + 1} 次返回未通过校验（{exc}）。"
+                    "请使用正确的字段类型，直接引用包含触发词的原文。"
+                )}
+            except urllib.error.HTTPError as exc:
+                errors.append(f"http_{exc.code}")
+                if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                    break  # 凭据或请求本身有误，重复发送相同请求没有帮助。
+            except NETWORK_ERRORS as exc:
+                cause = getattr(exc, "reason", exc)
+                errors.append("timeout" if isinstance(cause, TimeoutError) else "network_error")
+            except RESPONSE_ERRORS:
+                errors.append("invalid_response")
+            if attempt < MAX_RETRIES and errors[-1].startswith(("http_", "timeout", "network_")):
+                time.sleep(0.1 * (attempt + 1))
+
+        # 离线规则独立处理原文，避免再次经过可能故障的远程调用。
+        return self._audit_record(text, offline_result(text), errors, attempt, fallback=True)
+
+    def _audit_record(self, text, obj, errors, retries, fallback):
+        return {
+            **with_offsets(text, obj),
+            "requested_backend": self.backend,
+            "backend": "mock" if fallback else self.backend,
+            "retries": retries,
+            "fallback": fallback,
+            "fallback_reason": errors[-1] if fallback else None,
+            "errors": errors,
+        }
 
     def explain(self, user_id, item_title, reason):
         """把推荐依据改写成一句面向用户的解释。"""
