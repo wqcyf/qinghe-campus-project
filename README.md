@@ -54,6 +54,23 @@ python -m unittest discover -s tests -v
 
 用 `python scripts/plot_kmeans.py` 可以直接从日志重绘。只做数值实验时可运行 `python scripts/exp_kmeans.py --no-plot --out /tmp/kmeans-results`，无需安装 Matplotlib。原始六组对照仍由 `python ml/train.py --cluster` 生成。
 
+### 内容审核对比与异常验证
+
+在包含提交 `d182a52` 的 Git 仓库中运行。两个脚本都不调用外部模型服务。日志中的 baseline_commit 保留原始实验编号。复现脚本按 Git 文件对象读取当时的客户端和样本文本，文件内容与当前对照版本相同。
+
+```bash
+python scripts/exp_moderation.py
+python scripts/check_moderation.py
+LLM_BACKEND=mock python ml/train.py --llm
+python -m unittest discover -s tests -v
+```
+
+对比脚本从 Git 读取改造前的客户端，在相同的前 200 条消息上运行两版离线规则。原文回溯率和触发词覆盖率分别计算。可搜索样本 `t0587` 查看旧版截断与新版完整证据的差别。
+
+异常验证脚本在独立进程中调用发布及审核记录路由，模拟返回值和超时。脚本验证广告被拦截、正常内容入池以及重试次数和实际后端。直接选择 mock 时，审核记录中的 fallback 为 false。
+
+[纯文本报告](reports/审核模块实验报告.txt) · [对比指标](reports/moderation_comparison.json) · [逐条结果](reports/moderation_samples.jsonl) · [发布场景](reports/moderation_cases.json)
+
 ## 3. 目录
 
 ```
@@ -61,6 +78,7 @@ ml/data.py          数据加载、矩阵构建、切分
 ml/supervised.py    逻辑回归 / KNN / 高斯朴素贝叶斯 / CART 决策树
 ml/cluster.py       K-Means 与轮廓系数
 ml/recommend.py     Popularity / ItemKNN / MF / SocialMF 与 P@K、R@K、冷启动指标
+ml/moderation.py    离线规则、证据提取及 JSON 校验
 ml/llm_client.py    国内开源大模型统一调用层（mock / local / ollama / dashscope / deepseek / zhipu）
 ml/train.py         基线实验入口
 app/main.py         FastAPI 后端（登录 / 发布 / 推荐流 / 审核记录）
