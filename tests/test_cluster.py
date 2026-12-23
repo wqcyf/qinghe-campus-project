@@ -13,6 +13,41 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ClusterTest(unittest.TestCase):
+    def test_history_tracks_updates_without_changing_result(self):
+        X = np.array([[0], [1], [2], [7], [8], [14]])
+        history = []
+        labels, centers, sse = cluster.kmeans(X, 2, seed=0, history=history)
+        np.testing.assert_allclose(history, [47, 92 / 3])
+        self.assertEqual(history[-1], sse)
+        self.assertAlmostEqual(sse, np.square(X - centers[labels]).sum())
+        for actual, expected in zip((labels, centers, sse), cluster.kmeans(X, 2, seed=0)):
+            np.testing.assert_array_equal(actual, expected)
+        first = []
+        cluster.kmeans(X, 2, seed=0, iters=1, history=first)
+        self.assertEqual(first, history[:1])
+
+    def test_first_assignment_can_be_all_zero(self):
+        history = []
+        labels, centers, sse = cluster.kmeans([[0], [2], [7]], 1, history=history)
+        np.testing.assert_array_equal(labels, [0, 0, 0])
+        np.testing.assert_allclose(centers, [[3]])
+        self.assertEqual(history, [26.0])
+        self.assertEqual(sse, 26.0)
+
+    def test_duplicate_points_and_empty_cluster(self):
+        X = np.array([[1.], [1.], [5.]])
+        labels, centers, sse = cluster.kmeans(X, 3)
+        self.assertEqual(len(set(labels)), 2)
+        self.assertTrue(np.isfinite(centers).all())
+        self.assertEqual(sse, 0)
+        # 两个重复样本的轮廓值为 1，单样本簇的轮廓值为 0。
+        self.assertAlmostEqual(cluster.silhouette(X, labels), 2 / 3)
+
+    def test_invalid_inputs(self):
+        for X, k, iters in [([[0]], 2, 1), ([[0]], 1, 0), ([[np.nan]], 1, 1)]:
+            with self.subTest(X=X, k=k, iters=iters), self.assertRaises(ValueError):
+                cluster.kmeans(X, k, iters=iters)
+
     def test_each_candidate_is_fitted_once(self):
         X = np.array([[0.], [1.], [10.], [12.]])
         with patch.object(cluster, "kmeans", wraps=cluster.kmeans) as fit:
