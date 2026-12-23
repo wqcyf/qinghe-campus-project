@@ -43,5 +43,8 @@ def silhouette(X, labels):
 
 def choose_k(X, ks=(2, 3, 4, 5, 6, 8), seed=42):
     """遍历候选 k, 返回 [(k, silhouette, inertia), ...]。"""
-    return [(k, silhouette(X, kmeans(X, k, seed)[0]), kmeans(X, k, seed)[2])
-            for k in ks]
+    results = []
+    for k in ks:
+        labels, _, inertia = kmeans(X, k, seed)
+        results.append((k, silhouette(X, labels), inertia))
+    return results
