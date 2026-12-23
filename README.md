@@ -38,6 +38,22 @@ python ml/train.py --all                   # 跑全部基线, 结果写入 repor
 python app/main.py                         # 打开 http://127.0.0.1:8000
 ```
 
+### K-Means 用户分群实验
+
+在项目根目录激活虚拟环境，使用仓库内的数据运行以下命令。
+
+```bash
+python -m pip install -r requirements-experiments.txt
+python scripts/exp_kmeans.py
+python -m unittest discover -s tests -v
+```
+
+实验对 2 至 8 个簇分别用 0、7、21、42、100 初始化，共 35 组。每轮更新质心后记录簇内平方和。按五次运行的平均轮廓系数选簇数，固定种子 42 与原工程对照。
+
+可在 [搜索结果](reports/kmeans_search.md) 查看每组指标，在 [完整日志](reports/kmeans_search.json) 查看逐轮数值。图表包括 [收敛曲线](reports/figs/kmeans_convergence.png) 和 [选参对比](reports/figs/kmeans_selection.png)。
+
+用 `python scripts/plot_kmeans.py` 可以直接从日志重绘。只做数值实验时可运行 `python scripts/exp_kmeans.py --no-plot --out /tmp/kmeans-results`，无需安装 Matplotlib。原始六组对照仍由 `python ml/train.py --cluster` 生成。
+
 ## 3. 目录
 
 ```

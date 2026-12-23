@@ -132,13 +132,26 @@ def markdown(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "reports", help="输出目录")
-    out = parser.parse_args().out
+    parser.add_argument("--no-plot", action="store_true", help="只生成数据和表格，无需安装绘图库")
+    args = parser.parse_args()
+    out = args.out
+    if not args.no_plot:
+        try:
+            from scripts.plot_kmeans import draw
+        except ModuleNotFoundError as exc:
+            if exc.name != "matplotlib":
+                raise
+            parser.error("请先运行 python -m pip install -r requirements-experiments.txt，或加 --no-plot")
     result = search()
     out.mkdir(parents=True, exist_ok=True)
     with (out / "kmeans_search.json").open("w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2, allow_nan=False)
         f.write("\n")
-    (out / "kmeans_search.md").write_text(markdown(result), encoding="utf-8")
+    report = markdown(result)
+    if not args.no_plot:
+        draw(out)
+        report += "\n[收敛曲线](figs/kmeans_convergence.png) · [选参对比](figs/kmeans_selection.png)\n"
+    (out / "kmeans_search.md").write_text(report, encoding="utf-8")
     print(f"完成 {len(result['runs'])} 组，选择 k = {result['selected_k']}，结果保存在 {out}")
 
 
