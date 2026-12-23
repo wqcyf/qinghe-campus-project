@@ -1,8 +1,8 @@
 校园社群项目分工与个人收尾计划
 
-2026 年 12 月 22 日更新
+2026 年 12 月 23 日更新
 
-同学的工作已经交付。后续由 wqcyf 一人完成开发、验收和视频讲解。开发版本与核验材料合并后，从第二批 K-Means 实验开始，不需要重复合并已有分支。
+同学的工作已经交付。后续由 wqcyf 一人完成开发、验收和视频讲解。前两批已经完成，下一批从最新 dev 开始改造审核模块。
 
 一、已经完成的工作
 
@@ -12,7 +12,7 @@ wqcyf 已完成数据画像、二元特征、晚间字段、标注核验、三�
 
 二、按顺序完成五批工作
 
-第一批  合并已有成果，确认启动版本
+第一批  已合并已有成果并确认启动版本
 
 本批以包含同学成果的 d9192ca 为基础，将 docs/project-review 合入 dev，保留双方原始提交。以下命令用于在合并后的版本上复核。先确认工作区没有未保存的改动。
 
@@ -27,16 +27,16 @@ LLM_BACKEND=mock python app/main.py
 
 验收时打开 http://127.0.0.1:8000，用 u0100 检查未读推荐和来源。确认 scripts/exp_socialmf.py、scripts/verify_snapshots.py 和 reports/阶段实验报告.txt 同时存在。固定快照脚本只验证三个历史提交，后面的新功能要在当前版本另测。停止服务后检查结果差异。
 
-第二批  完成自己的 K-Means 实验
+第二批  已完成 K-Means 实验
 
-建议分支为 feat/kmeans。修改 ml/cluster.py，新增 scripts/exp_kmeans.py 和聚类测试。
+wqcyf 在 feat/kmeans 分支完成了训练去重、首次分配修复、收敛记录和多种子参数搜索。六组基线结果保持一致。新增实验共 35 组，全部收敛。选择 k 为 2，沿用种子 42 展示。运行以下命令复核。
 
-1. 每个 k 和种子只训练一次，复用标签和簇内平方和。保留原有返回值，另行记录每轮簇内平方和。
-2. 固定原始归一化方式，用种子 42 检查 k 为 2 时是否仍得到轮廓系数 0.1432。若不一致，先查数据与预处理。
-3. 建议从 2 到 8 逐个测试 k，分别使用 0、7、21、42、100 作为种子，共 35 组。保存轮廓系数、簇规模、迭代次数和每轮损失。
-4. 生成完整日志、汇总表和收敛曲线。结合均值、波动和小簇规模解释选择，保留一个对照组。不要预设一定选 4。
+python -m pip install -r requirements-experiments.txt
+python scripts/check_kmeans.py
+python scripts/exp_kmeans.py
+python -m unittest discover -s tests -v
 
-完成标准是运行新脚本后能重新生成结果，图中的每条曲线都能在日志中定位。录制时能用一句话说明最终为什么选这个 k。
+对照结果见 reports/kmeans_check.json。逐轮记录见 reports/kmeans_search.json，结果表见 reports/kmeans_search.md。录制时打开 reports/figs/kmeans_convergence.png 和 reports/figs/kmeans_selection.png，讲解选参依据。正文见 reports/KMeans实验报告.txt。
 
 第三批  完成自己的审核功能
 
