@@ -6,6 +6,7 @@
   python ml/train.py --recommend      # 只跑推荐对比
 """
 import argparse
+from collections import Counter
 import json
 import os
 import time
@@ -149,15 +150,25 @@ def run_llm(d):
     mt = metrics(y, p)
     ev_ok = sum(1 for t, r in zip(texts, preds)
                 if r["evidence"] and r["evidence"] in t["text"])
+    actual = Counter(r["backend"] for r in preds)
+    retries = sum(r["retries"] for r in preds)
+    fallbacks = sum(r["fallback"] for r in preds)
+    flagged = sum(r["label"] != "normal" for r in preds)
+    # 正常消息通过严格校验后证据为空，ev_ok 只包含违规预测。
     out = {"backend": cli.backend, "model": cli.model, **mt,
+           "actual_backends": dict(actual), "retries": retries, "fallbacks": fallbacks,
            "evidence_in_text": f"{ev_ok}/{len(texts)}",
+           "flagged_in_text": f"{ev_ok}/{flagged}" if flagged else None,
            "sec": round(time.time() - t0, 1)}
     _dump("llm", out)
-    _md("llm", ["# 大模型审核模块基线", "",
-                f"- 后端: {cli.backend} / 模型: {cli.model}",
-                f"- Accuracy: {mt['accuracy']}, Macro-F1: {mt['macro_f1']}",
-                f"- 证据片段可在原文中回溯: {ev_ok}/{len(texts)}",
-                f"- 200 条耗时: {out['sec']}s"])
+    _md("llm", ["# 内容审核结果", "",
+                f"- 配置后端为 {cli.backend}，运行配置为 {cli.model}",
+                "- 实际审核后端为 " + "、".join(f"{k} 共 {v} 条" for k, v in actual.items()),
+                f"- 重试 {retries} 次，离线降级 {fallbacks} 条",
+                f"- 准确率 {mt['accuracy']}，Macro-F1 {mt['macro_f1']}",
+                f"- 全样本非空原文证据 {out['evidence_in_text']}",
+                f"- 违规预测原文回溯 {out['flagged_in_text'] or '无违规预测'}",
+                f"- {len(texts)} 条耗时 {out['sec']} 秒"])
 
 
 def main():

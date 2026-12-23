@@ -52,7 +52,9 @@ class LLMClient:
         self.backend = (backend or os.getenv("LLM_BACKEND", "mock")).lower()
         default_url, default_model = PROFILES.get(self.backend, PROFILES["local"])
         self.base_url = (base_url or os.getenv("LLM_BASE_URL") or default_url).rstrip("/")
-        self.model = model or os.getenv("LLM_MODEL") or default_model
+        self.model = "offline-rules" if self.backend == "mock" else (
+            model or os.getenv("LLM_MODEL") or default_model
+        )
         self.api_key = api_key or os.getenv("LLM_API_KEY", "EMPTY")
         self.calls = 0
 
