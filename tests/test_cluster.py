@@ -58,7 +58,7 @@ class ClusterTest(unittest.TestCase):
     def test_seed_42_matches_course_baseline(self):
         d = data.load_all(ROOT / "data")
         R = data.build_matrix(d["inter"], len(d["users"]), len(d["items"]))
-        X = R / (np.linalg.norm(R, axis=1, keepdims=True) + 1e-9)
+        X = cluster.normalize_rows(R)
         saved = json.loads((ROOT / "reports/cluster.json").read_text(encoding="utf-8"))
         rows = cluster.choose_k(X, seed=42)
         self.assertEqual(len(rows), len(saved["grid"]))

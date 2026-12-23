@@ -2,6 +2,11 @@
 import numpy as np
 
 
+def normalize_rows(R):
+    """按用户做 L2 归一化，零交互用户保留零向量。"""
+    return R / (np.linalg.norm(R, axis=1, keepdims=True) + 1e-9)
+
+
 def kmeans(X, k, seed=42, iters=100, *, history=None):
     """返回标签、质心和簇内平方和。传入空列表 history 可记录每次更新后的平方和。"""
     X = np.asarray(X, dtype=np.float64)
