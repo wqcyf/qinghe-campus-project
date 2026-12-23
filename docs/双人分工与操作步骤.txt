@@ -2,7 +2,7 @@
 
 2026 年 12 月 23 日更新
 
-同学的工作已经交付。后续由 wqcyf 一人完成开发、验收和视频讲解。前两批已经完成，下一批从最新 dev 开始改造审核模块。
+同学的工作已经交付。后续由 wqcyf 一人完成开发、验收和视频讲解。前三批已经完成，下一批从最新 dev 开始页面联调和结果复核。
 
 一、已经完成的工作
 
@@ -38,16 +38,17 @@ python -m unittest discover -s tests -v
 
 对照结果见 reports/kmeans_check.json。逐轮记录见 reports/kmeans_search.json，结果表见 reports/kmeans_search.md。录制时打开 reports/figs/kmeans_convergence.png 和 reports/figs/kmeans_selection.png，讲解选参依据。正文见 reports/KMeans实验报告.txt。
 
-第三批  完成自己的审核功能
+第三批  已完成内容审核模块改造与对照实验
 
-建议分支为 feat/moderation。修改 ml/llm_client.py，保留已有的 explain_batch。新增审核测试和 scripts/exp_moderation.py。
+wqcyf 在 feat/moderation 分支完成证据定位、JSON 校验、重试和离线降级。对照版本为 d182a52。保留原有推荐解释接口和离线分类规则，在项目根目录执行以下命令。
 
-1. 先用 t0587 复现问题。原文“宿舍楼热水资料免费领，加微信”的末尾触发了广告判定，原程序却只取前 12 个字。
-2. 校验返回对象的 label、confidence、evidence。标签必须属于规定四类，置信度应为 0 至 1 的有限数值。违规证据应是连续原文，能覆盖触发原因。正常消息允许空证据。
-3. 解析或字段校验失败时建议最多再试两次。仍失败或网络不可用时，由离线规则重新判定并记录实际后端、重试次数和原因。解析异常不能直接按正常消息发布。
-4. 离线测试正常文本、末尾命中、伪造片段、缺字段、非法 JSON、超时、首次失败后成功和连续失败。用同一批前 200 条样本保存修改前后结果。
+python scripts/exp_moderation.py
+python scripts/check_moderation.py
+python -m unittest discover -s tests -v
 
-完成标准是能展示一条正常通过、一条广告被拦截和一次异常降级。分别报告准确率、Macro-F1、全样本非空原文证据比例、违规预测中的子串回溯率和触发词覆盖率。原始值 96/200、96/96、64/96 的分母和含义不同，不要混用。
+打开 reports/moderation_samples.jsonl 搜索 t0587，核对原证据末尾的“加”和修复后的“加微信”。在 reports/moderation_comparison.json 中核对 200 条消息的准确率、Macro-F1、证据回溯及触发词覆盖。违规预测的原文回溯率维持 96/96，触发词覆盖由 64/96 提高到 96/96。
+
+打开 reports/moderation_cases.json 对照 retry_then_success 与 invalid_json。前者重试一次后采用有效模型响应，后者两次重试后由离线规则拦截。两者均由模拟响应触发。完整说明见 reports/审核模块实验报告.txt。
 
 第四批  完成页面联调，核验已有成果
 
