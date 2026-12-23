@@ -17,6 +17,11 @@ import re
 import urllib.error
 import urllib.request
 
+if __package__:
+    from .moderation import extract_evidence, offline_result, with_offsets
+else:  # 兼容 python ml/train.py 和 python app/main.py
+    from moderation import extract_evidence, offline_result, with_offsets
+
 PROFILES = {
     "dashscope": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen2.5-7b-instruct"),
     "deepseek": ("https://api.deepseek.com/v1", "deepseek-chat"),
@@ -24,8 +29,6 @@ PROFILES = {
     "local": ("http://127.0.0.1:8000/v1", "Qwen2.5-7B-Instruct"),
     "ollama": ("http://127.0.0.1:11434/v1", "qwen2.5:7b"),
 }
-
-EVIDENCE_PAT = re.compile(r"[\u4e00-\u9fa5]{2,8}(?:资料|答案|微信|论文|宿舍|身份证|手机号|住址)")
 
 
 def _post_json(url, payload, api_key, timeout=30):
@@ -35,17 +38,6 @@ def _post_json(url, payload, api_key, timeout=30):
                  "Authorization": f"Bearer {api_key}"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
-
-
-def extract_evidence(text, label):
-    """从原文中抽取出触发该标签的证据片段。
-
-    审核结果必须可回溯: 返回的片段要真的出现在原文里, 且尽量覆盖命中词。
-    """
-    if label == "normal":
-        return ""
-    # 抽证据: 命中关键词所在的连续片段
-    return text[:12]
 
 
 class LLMClient:
@@ -78,12 +70,7 @@ class LLMClient:
         if "解释生成器" in system:
             m = re.search(r"依据: (.+)$", text)
             return f"因为你关注{m.group(1) if m else '相关内容'}，所以为你推荐。"
-        label = "ad" if re.search(r"微信|代写|刷单|返利|代理", text) else \
-                "abuse" if re.search(r"脑子|笑死|滚|丢人|配", text) else \
-                "privacy" if re.search(r"身份证|手机号|住址|钥匙", text) else "normal"
-        return json.dumps({"label": label, "confidence": 0.62,
-                           "evidence": EVIDENCE_PAT.search(text).group(0)
-                           if EVIDENCE_PAT.search(text) else text[:8]})
+        return json.dumps(offline_result(text), ensure_ascii=False)
 
     # ---------- 业务方法 ----------
     def moderate(self, text):
@@ -99,7 +86,7 @@ class LLMClient:
         except (ValueError, json.JSONDecodeError):
             obj = {"label": "normal", "confidence": 0.0, "evidence": ""}
         obj["evidence"] = extract_evidence(text, obj.get("label", "normal"))
-        return obj
+        return with_offsets(text, obj)
 
     def explain(self, user_id, item_title, reason):
         """把推荐依据改写成一句面向用户的解释。"""
