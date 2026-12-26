@@ -73,7 +73,10 @@ class LLMClient:
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("empty response")
             return content
-        except (NETWORK_ERRORS + RESPONSE_ERRORS):
+        except (NETWORK_ERRORS + RESPONSE_ERRORS) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                # urlopen 失败时不会进入 with，重试或降级前先释放错误响应。
+                exc.close()
             if for_moderation:
                 raise
             return self._mock(messages)
