@@ -21,7 +21,7 @@ def _onehot(y, n_cls):
 class LogisticRegression:
     """多分类逻辑回归(softmax)。
 
-    损失 = 交叉熵 + 0.5 * l2 * ||w||^2, 用全批量梯度下降优化。
+    损失 = 平均交叉熵 + 0.5 * l2 * ||w||^2, 用全批量梯度下降优化。
     """
 
     def __init__(self, lr=0.5, epochs=400, l2=0.01):
@@ -43,8 +43,9 @@ class LogisticRegression:
             # mean 更新一致; 这样单步更新量与批次大小无关(复制样本不改变更新)。
             self.w_ -= self.lr * (X.T @ err / n + self.l2 * self.w_)
             self.b_ -= self.lr * err.mean(axis=0)
-            P2 = _softmax(X @ self.w_ + self.b_)  # 更新后的目标值, 曲线按迭代后状态记录
-            ce = -(Y * np.log(P2 + 1e-12)).sum() / n
+            # 直接从更新后的分数求对数归一化项，避免小概率被固定常数截断。
+            scores = X @ self.w_ + self.b_
+            ce = (np.logaddexp.reduce(scores, axis=1) - scores[np.arange(n), y]).mean()
             self.history_.append(float(ce + 0.5 * self.l2 * (self.w_ ** 2).sum()))
         return self
 
