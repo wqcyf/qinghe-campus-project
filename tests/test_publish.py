@@ -41,16 +41,20 @@ class PublishTest(unittest.TestCase):
         owner, reader = "u0100", "u0101"
         text = "明天下午图书馆三楼自习，欢迎一起来复习高数。"
         before = web.stats()
-        def feed(uid):
-            return json.loads(web.recommend(uid).body)
+        def feed(uid, algorithm="itemknn"):
+            return json.loads(web.recommend(uid, algorithm=algorithm).body)
         feed(reader)
+        feed(reader, "socialmf")
         post = web.publish({"text": text, "user_id": owner})
         self.assertTrue(post["published"])
         self.assertEqual(web.stats()["cache_size"], 0)
         self.assertEqual(web.stats()["interactions"], before["interactions"])
         self.assertEqual(web.DATA["items"][-1]["owner_id"], owner)
-        self.assertEqual(feed(reader)[0]["title"], text)
-        self.assertNotIn(post["item_id"], [r["item_id"] for r in feed(owner)])
+        for algorithm in ("itemknn", "socialmf"):
+            new = feed(reader, algorithm)[0]
+            self.assertEqual(new["title"], text)
+            self.assertEqual(new["algorithm"], "recent")
+            self.assertNotIn(post["item_id"], [r["item_id"] for r in feed(owner, algorithm)])
         self.assertEqual(web.audit(user_id=reader), [])
         self.assertEqual(web.audit(user_id=owner)[-1]["item_id"], post["item_id"])
 

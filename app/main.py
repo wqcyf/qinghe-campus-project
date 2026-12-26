@@ -3,7 +3,7 @@
 启动: python app/main.py  ->  http://127.0.0.1:8000
 页面: 登录 / 发布 / 推荐流 / 审核反馈
 """
-import json
+from contextlib import asynccontextmanager
 import os
 import sys
 import time
@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ml"))
 sys.path.insert(0, os.path.dirname(__file__))
 
+import feed
 import data as D  # noqa: E402
 import llm_client  # noqa: E402
 import recommend as RC  # noqa: E402
@@ -33,7 +34,14 @@ W = np.zeros((N_U, N_U), dtype=np.float32)
 for a, b, w in D.social_edges(DATA["social"], N_U):
     W[a, b] = W[b, a] = w
 
-app = FastAPI(title="Campus Rec & Moderation")
+
+@asynccontextmanager
+async def lifespan(app):
+    _warm()
+    yield
+
+
+app = FastAPI(title="Campus Rec & Moderation", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=os.path.join(BASE, "app", "static")), name="static")
 ENGINE = {"rec": None, "llm": llm_client.LLMClient(),
           "cache": OrderedDict(), "audit": [], "perf": [],
@@ -70,13 +78,17 @@ def _perf(kind, t0, **phases):
         del ENGINE["perf"][: PERF_MAX // 2]
 
 
-@app.on_event("startup")
 def _warm():
     t0 = time.time()
     ENGINE["rec"] = RC.ItemKNN(topk=30).fit(R)
     # 评分矩阵只依赖交互数据, 在启动时算一次, 请求路径不再重复计算
     ENGINE["score"] = ENGINE["rec"].score(R)
-    ENGINE["boost"] = np.zeros(R.shape[1], dtype=np.float32)
+    social = RC.SocialMF(k=16, alpha=0.6, epochs=60, seed=42).fit(R, W)
+    ENGINE["models"] = {"itemknn": ENGINE["rec"], "socialmf": social}
+    ENGINE["scores"] = {"itemknn": ENGINE["score"], "socialmf": social.score(R)}
+    if ENGINE["boost"] is None:
+        ENGINE["boost"] = np.zeros(N_I, dtype=np.float64)
+    ENGINE["cache"].clear()
     ENGINE["warm_sec"] = round(time.time() - t0, 2)
 
 
@@ -133,78 +145,41 @@ def _pool_add(text, uid, created):
 
 
 @app.get("/api/recommend")
-def recommend(user_id: str, k: int = 10):
-    """给指定用户返回 Top-K 推荐, 并附可核验的理由。"""
+def recommend(user_id: str, k: int = 10, algorithm: str = "itemknn"):
+    """切换模型不改变全局配置，两个算法分别缓存。"""
     t0 = time.perf_counter()
     i = _user_index(user_id)
     if not 1 <= k <= 50:
         raise HTTPException(400, "推荐条数应在 1 到 50 之间")
+    if algorithm not in ENGINE["models"]:
+        raise HTTPException(400, "可用算法为 itemknn 和 socialmf")
     with LOCK:
-        ck = (user_id, k, ENGINE["version"])
+        ck = (user_id, k, algorithm, ENGINE["version"])
         cached = _cache_get(ck)
         boost = ENGINE["boost"]
     if cached is not None:
         _perf("hit", t0)
         return JSONResponse(cached)
     t1 = time.perf_counter()
-    S = ENGINE["score"]
-    no_history = R[i].sum() == 0
-    pop = ENGINE["rec"].pop_
-    scores = boost * float(pop.max()) if no_history else boost.copy()
-    scores[:N_I] += pop if no_history else S[i]
-    cand = [int(j) for j in np.argsort(scores)[::-1]
-            if (R[i, j] == 0 if j < N_I else DATA["items"][j]["owner_id"] != user_id)][:k]
+    model = ENGINE["models"][algorithm]
+    popularity = ENGINE["rec"].pop_
+    use_popular = algorithm == "itemknn" and not R[i].any()
+    relevance = ENGINE["scores"][algorithm][i]
+    scores, cand = feed.rank(i, user_id, R, DATA["items"], relevance, popularity, boost,
+                             use_popular, k)
     t2 = time.perf_counter()
-    items = {it["item_id"]: it for it in DATA["items"]}
-    read_idx = np.where(R[i] > 0)[0]
-    Sim = ENGINE["rec"].S_  # 截断后的相似度矩阵, 评分与证据共用(见 ItemKNN.fit)
-    recs = []
-    for j in cand:
-        it = items[f"i{j + 1:04d}"]
-        boosted = j >= N_I
-        if boosted:
-            # 曝光加成项: 理由与依据指向"新发布"这一可查事实
-            recs.append({"item_id": it["item_id"], "title": it["title"],
-                         "category": it["category"],
-                         "score": round(float(scores[j]), 4),
-                         "reason": "刚发布的新内容, 正在优先曝光",
-                         "evidence": []})
-            continue
-        if no_history:
-            # 热门兜底: 依据 = 该内容的真实浏览计数
-            recs.append({"item_id": it["item_id"], "title": it["title"],
-                         "category": it["category"],
-                         "score": round(float(pop[j]), 1),
-                         "reason": f"当前社区热门, 已有 {int(pop[j])} 次浏览",
-                         "evidence": [{"type": "popularity", "count": int(pop[j])}]})
-            continue
-        # 协同过滤依据: 找对该候选贡献最大的已读物品(与评分公式 R@S 完全一致)
-        contribs = sorted(((k, float(Sim[k, j])) for k in read_idx if Sim[k, j] > 0),
-                          key=lambda t: -t[1])[:2]
-        if contribs:
-            src_items = [items[f"i{k + 1:04d}"] for k, _ in contribs]
-            basis = ("你读过《" + "》《".join(s["title"] for s in src_items) +
-                     "》,与本条相似")
-            evidence = [{"item_id": s["item_id"], "title": s["title"],
-                         "similarity": round(sim, 4)} for s, (_, sim) in
-                        zip(src_items, contribs)]
-        else:
-            # 协同分有值但无单条贡献(理论上不该出现): 不给理由, 不假装依据
-            basis = "综合你的阅读记录推荐"
-            evidence = []
-        recs.append({"item_id": it["item_id"], "title": it["title"],
-                     "category": it["category"],
-                     "score": round(float(S[i, j]), 4),
-                     "reason": basis, "evidence": evidence})
-    # 整页解释一次生成(真实后端 k 次调用 -> 1 次)
-    reasons = ENGINE["llm"].explain_batch(user_id, recs)
-    for r, reason in zip(recs, reasons):
-        r["reason"] = reason
+    recs = feed.build_items(i, algorithm, cand, scores, R, DATA["items"], model, W,
+                            popularity, use_popular)
     t3 = time.perf_counter()
+    if recs:
+        reasons = ENGINE["llm"].explain_batch(user_id, recs)
+        for row, reason in zip(recs, reasons):
+            row["reason"] = reason
+    t4 = time.perf_counter()
     with LOCK:
         if ck[-1] == ENGINE["version"]:
             _cache_put(ck, recs)
-    _perf("miss", t0, score_ms=t2 - t1, explain_ms=t3 - t2, build_ms=time.perf_counter() - t3)
+    _perf("miss", t0, score_ms=t2 - t1, build_ms=t3 - t2, explain_ms=t4 - t3)
     return JSONResponse(recs)
 
 
@@ -250,7 +225,7 @@ def perf():
 
 @app.get("/api/stats")
 def stats():
-    return {"users": N_U, "items": len(DATA["items"]), "interactions": len(DATA["inter"]),
+    return {"algorithms": ["itemknn", "socialmf"], "users": N_U, "items": len(DATA["items"]), "interactions": len(DATA["inter"]),
             "llm_backend": ENGINE["llm"].backend, "llm_model": ENGINE["llm"].model,
             "warm_sec": ENGINE.get("warm_sec"), "cache_size": len(ENGINE["cache"]),
             "llm_calls": ENGINE["llm"].calls}
