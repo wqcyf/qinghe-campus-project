@@ -19,7 +19,7 @@ def run_fixture(optimized=False, server_n=2, terminal_rate=0.5):
 
     perf = {"n_requests": server_n, "hit_rate": terminal_rate, "hit_p95_ms": 0.1,
             "miss_total_p95_ms": 1.0, "miss_score_p95_ms": 0.4, "miss_explain_p95_ms": 0.2,
-            "miss_build_p95_ms": 0.3}
+            "miss_build_p95_ms": 0.3, "miss_encode_p95_ms": 0.1}
     calls = 0 if optimized else 10
     replies = [
         stats(0, 0), ({"n_requests": 0}, "", 0),

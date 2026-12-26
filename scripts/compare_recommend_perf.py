@@ -66,6 +66,7 @@ def report(before, after):
         ("server_perf", "miss_score_p95_ms", "未命中评分与候选筛选"),
         ("server_perf", "miss_explain_p95_ms", "未命中解释生成"),
         ("server_perf", "miss_build_p95_ms", "未命中结果组装"),
+        ("server_perf", "miss_encode_p95_ms", "未命中响应编码"),
     ]:
         values = [data[group][key] for data in (before, after)]
         cells = ["无样本" if v is None else f"{v:.3f}" for v in values]
