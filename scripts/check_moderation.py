@@ -40,14 +40,17 @@ def check_case(name, text, responses, expected_code=None, recover=False):
             raise AssertionError(f"{name} {key} 不符，实测 {audit[key]!r}")
     if result["published"] != normal or after != count + int(normal):
         raise AssertionError(f"{name} 发布状态或候选池数量不符")
-    if post.call_count != len(responses) or record != {"text": text, **audit}:
+    expected_record = {"text": text, **audit, "user_id": "u0100",
+                       "audit_id": result["audit_id"], "item_id": result["item_id"],
+                       "created_at": result["created_at"]}
+    if post.call_count != len(responses) or record != expected_record:
         raise AssertionError(f"{name} 请求次数或审核记录不符")
     if not normal:
         span = text[audit["evidence_start"]:audit["evidence_end"]]
         if span != audit["evidence"] or not ("微信" in span or "刷单" in span):
             raise AssertionError(f"{name} 证据不完整")
     return {"case": name, "text": text, "simulated_requests": post.call_count,
-            "items_before": count, "items_after": after, **result}
+            "items_before": count, "items_after": after, "audit": audit, "published": result["published"]}
 
 
 def run():
