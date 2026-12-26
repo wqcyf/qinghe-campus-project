@@ -1,0 +1,185 @@
+:root {
+  --pine: #155e4c;
+  --ink: #183e35;
+  --muted: #61746e;
+  --line: #dce5de;
+  --mist: #e9f3ec;
+  --paper: #f5f7f2;
+  --brick: #a04126;
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+[hidden], .symbols, [role=alert]:empty, #receipt:empty { display: none !important }
+body, h1, h2, p, form { margin: 0 }
+h1 { font-size: 30px; letter-spacing: .02em; line-height: 1.4 }
+h1 + p { color: var(--muted); margin-top: 7px }
+small, time, .footnote, [role=status]:not(#receipt) { font-size: 13px; color: var(--muted) }
+button, input, select, textarea { font: inherit; color: inherit }
+button, a, select, summary { cursor: pointer; -webkit-tap-highlight-color: transparent }
+button, a { padding: 0; border: none; text-decoration: none; background: none; color: var(--pine); font-weight: 550 }
+button, a, select, .category { display: inline-flex; align-items: center; justify-content: center; gap: 8px }
+button, a, select, .field, textarea { border-radius: 10px; transition: background .15s, border-color .15s }
+button:disabled { opacity: .58; cursor: progress }
+:focus-visible { outline: 3px solid #d27c37; outline-offset: 3px }
+svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; flex-shrink: 0 }
+.primary { background: var(--pine); color: white; padding: 11px 20px; font-weight: 600 }
+.primary:hover { background: #0c493c }
+.outline, select { font-size: 14px; background: white; border: 1px solid var(--line); height: 40px; padding: 0 14px }
+.outline:hover, select:hover, .examples button:hover { background: var(--mist) }
+.row, .bar, .account, nav, .brand { display: flex; align-items: center; gap: 12px }
+.right { margin-left: auto }
+.brand { font-size: 22px; font-weight: 750; gap: 9px; color: #123f35; letter-spacing: .03em }
+.brand img { width: 36px; height: 36px }
+.wrap { width: min(1060px, 92%); margin-inline: auto }
+.view { padding-block: 32px 60px }
+.narrow { max-width: 770px; padding-top: 48px }
+.footnote { margin-top: 24px; text-align: center }
+[role=alert], .warning { color: var(--brick); font-size: 14px }
+[role=alert] { margin-top: 12px }
+
+/* 登录 */
+#login {
+  min-height: 100svh; display: grid; place-items: center; padding: 40px 5%;
+  background: radial-gradient(ellipse at top left, #fff3d7 0, transparent 55%),
+              radial-gradient(ellipse at bottom right, #d2e9db 0, transparent 58%), #f5f6ec;
+}
+.welcome {
+  display: grid; width: min(1050px, 100%); grid-template-columns: 53fr 47fr;
+  background: white; border-radius: 28px; overflow: hidden;
+  box-shadow: 0 27px 80px #27443218, 0 4px 16px #29442f08;
+}
+.art { position: relative; background: #fbefcf }
+.art .brand { position: absolute; top: 4%; left: 7% }
+.scene { width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; position: absolute }
+#signin { padding: 72px clamp(35px, 5vw, 64px) 58px }
+#signin h1 { font-size: 32px }
+#signin label { display: block; margin: 38px 0 8px; font-size: 14px; font-weight: 600 }
+.field { border: 1px solid #cad8d1; padding: 0 15px; display: flex; gap: 12px; align-items: center }
+.field:focus-within, textarea:focus { border-color: var(--pine); box-shadow: 0 0 0 3px var(--mist) }
+.field svg { color: var(--muted) }
+input { width: 100%; min-width: 0; padding: 13px 0; font-size: 17px; border: 0; outline: none !important; background: none }
+.presets { display: grid; grid-template-columns: repeat(3,1fr); gap: 9px; margin-top: 14px }
+.presets button { flex-direction: column; padding: 10px 0; gap: 1px; font-size: 14px; color: var(--ink); border: 1px solid var(--line) }
+.presets small { font-weight: 400 }
+.presets button:hover { border-color: var(--pine) }
+.presets [aria-pressed=true] { color: var(--pine); border-color: var(--pine); background: var(--mist) }
+.wide { width: 100%; padding-block: 14px; margin-top: 30px; gap: 14px; font-size: 16px }
+#signin > small { display: block; text-align: center; margin-top: 18px }
+
+/* 导航和推荐 */
+header { background: white; border-bottom: 1px solid var(--line) }
+.bar { height: 76px; justify-content: space-between }
+nav { height: 100%; gap: 30px }
+nav a { color: var(--muted); height: 100%; border-radius: 0; border-bottom: 3px solid transparent; padding: 3px 6px 0 }
+nav a[aria-current], nav a:hover { border-color: var(--pine); color: var(--pine) }
+.account { gap: 16px; font-size: 14px }
+.account b { font-variant-numeric: tabular-nums; padding-right: 16px; border-right: 1px solid var(--line) }
+#switch:hover, #clear:hover, #receipt a:hover, .empty a:hover { text-decoration: underline }
+.banner {
+  display: flex; align-items: center; gap: 40px; min-height: 166px; padding: 30px 40px; border-radius: 22px;
+  background: linear-gradient(90deg, #fbefcf 51%, transparent 72%), url(campus.svg) right 38% / 50% auto no-repeat, #fbefcf;
+}
+.banner p { color: #476253 }
+.tools { margin: 26px 0 12px }
+.segments { display: inline-flex; padding: 4px; background: #e7ece6; border-radius: 11px }
+.segments button { padding: 6px 19px; color: #53645c; font-size: 14px; border-radius: 8px; min-height: 34px }
+.segments button[aria-pressed=true] { background: white; color: var(--pine); box-shadow: 0 1px 5px #12392b17; font-weight: 650 }
+[role=status]:not(#receipt) { margin-bottom: 14px }
+#recs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start }
+.panel, article { background: white; border: 1px solid var(--line); border-radius: 18px; padding: 24px; overflow-wrap: anywhere }
+.empty { grid-column: 1 / -1; display: grid; justify-items: center; gap: 12px; color: var(--muted); padding: 54px 18px; text-align: center }
+.category, .verdict { padding: 5px 10px; font-size: 13px; font-weight: 600; color: var(--pine); background: var(--mist); border-radius: 8px }
+.category svg { width: 16px; height: 16px }
+.flag { color: #994726; background: #fff0de }
+.bag { color: #6f4d83; background: #f4edfa }
+.find { color: #8d421f; background: #ffece3 }
+.mic { color: #285d80; background: #e5f0fb }
+.pen { color: white; background: var(--pine) }
+.story h2 { font-size: 19px; line-height: 1.55; margin: 16px 0 7px; white-space: pre-wrap }
+.intro { color: #515f59; font-size: 15px; min-height: 3.4em; line-height: 1.7 }
+.score { font-size: 13px; color: var(--muted); margin-top: 14px; font-variant-numeric: tabular-nums }
+details { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; font-size: 13px }
+summary { color: var(--pine); font-weight: 600 }
+summary::marker { color: #31836c }
+summary span { font-weight: 400; margin-left: 10px; color: #4d665d }
+details p { margin-top: 10px; line-height: 1.8; color: #455f55 }
+
+/* 发布和审核 */
+#composer { margin-top: 26px; padding: 28px }
+#composer label { font-weight: 600 }
+textarea { width: 100%; border: 1px solid #cedbd3; background: #fcfdfa; outline: none !important; resize: vertical; min-height: 130px; margin: 14px 0 9px; font-size: 16px; padding: 15px }
+.examples { flex-wrap: wrap; gap: 8px }
+.examples button { font-size: 13px; color: var(--pine); padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px }
+.actions { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 20px; gap: 20px }
+#clear { font-size: 14px }
+#receipt { margin-top: 20px }
+#receipt a { margin: 16px 20px 0 0 }
+#records { display: grid; gap: 16px }
+.review { border-left: 4px solid #509679 }
+.blocked { border-left-color: #d47646 }
+.blocked .verdict, .degraded { color: var(--brick); background: #fff0e6 }
+.original { white-space: pre-wrap; font-size: 17px; line-height: 1.9; margin: 18px 0 8px }
+mark { background: #ffdc83; color: #622c09; border-radius: 3px; padding: 2px 0; font-weight: 600 }
+.decision { color: var(--pine); font-size: 14px }
+.blocked .decision { color: var(--brick) }
+.review-meta { display: flex; gap: 6px 18px; flex-wrap: wrap; margin-top: 14px; font-size: 13px; color: var(--muted) }
+.degraded, pre { padding: 12px; font-size: 13px; border-radius: 8px; margin: 12px 0 0 }
+pre { background: var(--paper); white-space: pre-wrap; word-break: break-word }
+
+@media (max-width: 850px) {
+  .welcome { grid-template-columns: 42fr 58fr }
+  .art .brand { background: #fbefcfed; padding: 5px 10px; border-radius: 10px }
+  nav { gap: 12px }
+  .banner { gap: 20px; padding: 24px; background-size: auto, 50% auto, auto }
+  .story { padding: 19px }
+  .intro { min-height: 5.1em }
+}
+@media (max-width: 700px) {
+  #login { padding: 22px 5% }
+  .welcome { display: block; max-width: 435px; border-radius: 20px }
+  .art { height: clamp(170px, 29svh, 245px) }
+  .art .brand { font-size: 17px; top: 12px; left: 14px; gap: 5px }
+  .art .brand img { width: 25px; height: 25px }
+  #signin { padding: 25px 23px }
+  #signin label { margin-top: 22px }
+  h1, #signin h1 { font-size: 25px }
+  .wide { margin-top: 23px }
+  .bar { flex-wrap: wrap; height: auto; gap: 0; padding-top: 12px }
+  .brand { font-size: 19px; gap: 6px }
+  .brand img { width: 30px; height: 30px }
+  .account { gap: 10px; font-size: 13px }
+  .account b { padding-right: 10px }
+  nav { height: 52px; width: 100%; order: 3; gap: 0; justify-content: space-between }
+  nav a { font-size: 14px; gap: 6px; padding-inline: 10px }
+  .view { padding: 18px 0 35px }
+  .narrow { padding-top: 26px }
+  .banner { background-size: auto, auto 100%, auto; background-position: center, right center, center; display: block; padding: 18px; border-radius: 15px }
+  .banner p { font-size: 13px; margin-top: 3px }
+  .banner .primary { margin-top: 12px; padding: 7px 13px; font-size: 13px }
+  .tools { gap: 6px; margin: 20px 0 10px }
+  .outline, select { font-size: 13px; padding-inline: 9px; gap: 4px; height: 39px }
+  .segments { padding: 3px }
+  .segments button { font-size: 13px; padding: 4px 10px }
+  #recs { grid-template-columns: minmax(0,1fr); gap: 12px }
+  .panel, article, #composer { padding: 18px; border-radius: 14px }
+  .story h2 { font-size: 18px }
+  .intro { min-height: 0 }
+  .examples { gap: 6px }
+  .examples small { width: 100% }
+  .examples button { padding: 5px 8px }
+  .actions { gap: 12px; flex-wrap: wrap }
+  .actions .primary { padding: 10px 13px; font-size: 14px }
+  .review .row { gap: 8px; flex-wrap: wrap }
+  .review time { font-size: 12px }
+  .review-meta { gap: 5px 12px }
+  .original { font-size: 16px }
+}
+@media (max-width: 400px) {
+  .banner { background-image: linear-gradient(90deg,#fbefcf 55%,transparent 80%), url(campus.svg); background-position: center, right -20px center }
+  .segments button { padding-inline: 8px }
+  .tools .outline svg { display: none }
+  .actions small { width: 100% }
+  .review time { width: 100% }
+}

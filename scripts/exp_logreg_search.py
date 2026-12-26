@@ -1,32 +1,23 @@
-"""3.1.1 逻辑回归超参数搜索(第 2 批: 按原文分组三集划分 + 梯度尺度统一)。
+"""按原文分组复核逻辑回归。默认写入 reports/logreg_grouped.*，保留历次结果。
 
-用法: python scripts/exp_logreg_search.py
-产物:
-  reports/logreg_search.json            完整搜索日志
-  reports/logreg_search.md              对比表与选参依据
-  reports/figs/logreg_convergence.png   收敛曲线(图例含验证/测试指标)
-
-设计(按复核意见):
-- 梯度按平均交叉熵统一尺度(见 ml/supervised.py 与 tests/test_logreg_grad.py)
-- 按原文(整条文本)分组划分 60/20/20 训练/验证/测试, 相同文本不会跨集合,
-  三集合不重叠且均覆盖四类标签; 词表只用训练集拟合
-- 网格搜索在验证集上比较, 锁定参数后测试集只评估一次
-- 每组 (lr, l2) 取 epochs 最大的那条画收敛曲线, 横轴为真实轮次
-- 阶段1(旧划分)的记录保留在 reports/logreg_search_stage1.*
+python scripts/exp_logreg_search.py
+python scripts/exp_logreg_search.py --max-epochs 5 --out /tmp/logreg-check --no-plot
 """
 import argparse
 import json
-import os
+from pathlib import Path
 import sys
-import time
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ml"))
-import data as D  # noqa: E402
-import supervised as SV  # noqa: E402
-import train as TR  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "ml")]
+import data as D
+import supervised as SV
+import train as TR
 
+SEED = 7
+TOLERANCE = 0.01
 LR_GRID = [0.02, 0.05, 0.1, 0.2, 0.5]
 L2_GRID = [1e-4, 1e-3, 1e-2, 1e-1, 0.5]
 EPOCHS_GRID = [100, 200, 400]
@@ -57,154 +48,211 @@ def transform(texts, vocab):
     return X
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--max-epochs", type=int, default=0, help=">0 时覆盖 epochs 网格(快速试跑)")
-    a = ap.parse_args()
-    epochs_grid = EPOCHS_GRID if not a.max_epochs else [a.max_epochs]
+def choose(rows):
+    """沿用原实验的 0.01 容差，先比较轮数，再比较学习率和正则系数。"""
+    best = max(r["val_macro_f1"] for r in rows)
+    candidates = [r for r in rows if r["val_macro_f1"] >= best - TOLERANCE]
+    return min(candidates, key=lambda r: (r["epochs"], r["lr"], r["l2"]))
 
-    d = D.load_all("data")
-    texts = d["texts"]
-    labels = sorted({t["label"] for t in texts})
 
-    tr, va, te = group_split(texts, seed=7)
-    # 三集合不重叠且均覆盖四类
-    tr_set = {texts[i]["text"] for i in tr}
-    va_set = {texts[i]["text"] for i in va}
-    te_set = {texts[i]["text"] for i in te}
-    assert not (tr_set & va_set or tr_set & te_set or va_set & te_set), "三集合文本有重叠"
-    for name, idx in [("train", tr), ("val", va), ("test", te)]:
-        lab = {texts[i]["label"] for i in idx}
-        assert lab == set(labels), f"{name} 未覆盖全部标签: {lab}"
+def search(texts, epochs_grid):
+    tr, va, te = group_split(texts, seed=SEED)
+    groups = [{texts[i]["text"] for i in split} for split in (tr, va, te)]
+    overlap = sum(map(len, groups)) - len(set.union(*groups))
+    if overlap:
+        raise ValueError("三集合存在重复原文")
+    Xtr, ytr, vocab, labels = D.build_text_matrix([texts[i] for i in tr])
 
-    # 词表只用训练集拟合, 验证/测试用同一词表变换
-    Xtr, ytr, vocab, _ = D.build_text_matrix([texts[i] for i in tr])
-    ytr = np.array([labels.index(texts[i]["label"]) for i in tr])
-    Xva = transform([texts[i] for i in va], vocab)
-    yva = np.array([labels.index(texts[i]["label"]) for i in va])
-    Xte = transform([texts[i] for i in te], vocab)
-    yte = np.array([labels.index(texts[i]["label"]) for i in te])
+    def encode(indices):
+        rows = [texts[i] for i in indices]
+        if {t["label"] for t in rows} != set(labels):
+            raise ValueError("划分后有类别缺失")
+        return transform(rows, vocab), np.array([labels.index(t["label"]) for t in rows])
 
+    Xva, yva = encode(va)
     rows = []
     for lr in LR_GRID:
         for l2 in L2_GRID:
             for ep in epochs_grid:
-                t0 = time.time()
-                m = SV.LogisticRegression(lr=lr, epochs=ep, l2=l2).fit(Xtr, ytr)
-                mt_va = TR.metrics(yva, m.predict(Xva))
+                model = SV.LogisticRegression(lr=lr, epochs=ep, l2=l2).fit(Xtr, ytr)
+                metrics = TR.metrics(yva, model.predict(Xva))
+                history = model.history_
                 rows.append({
                     "lr": lr, "l2": l2, "epochs": ep,
-                    "train_loss": round(m.history_[-1], 4),
-                    "val_accuracy": mt_va["accuracy"], "val_macro_f1": mt_va["macro_f1"],
-                    "sec": round(time.time() - t0, 2),
-                    "loss_curve": m.history_[:: max(1, ep // 100)],
+                    "train_loss": round(history[-1], 4),
+                    "val_accuracy": metrics["accuracy"], "val_macro_f1": metrics["macro_f1"],
+                    "increases": int((np.diff(history) > 1e-10).sum()),
+                    "loss_curve": [round(loss, 10) for loss in history],
                 })
-
-    rows.sort(key=lambda r: (-r["val_macro_f1"], r["sec"]))
-    best = rows[0]
-
-    # ---- 选参准则: 验证集指标最优 ±0.01 的同水平带内, 优先 epochs 少, 其次 lr 小 ----
-    eps = 0.01
-    cands = [r for r in rows if r["val_macro_f1"] >= best["val_macro_f1"] - eps]
-    chosen = min(cands, key=lambda r: (r["epochs"], r["lr"], r["l2"]))
-
-    # ---- 锁定参数后, 测试集只评估一次 ----
-    m_final = SV.LogisticRegression(lr=chosen["lr"], epochs=chosen["epochs"],
-                                    l2=chosen["l2"]).fit(Xtr, ytr)
-    test_metrics = TR.metrics(yte, m_final.predict(Xte))
-
-    out = {
-        "config": {
-            "features": "词袋+bigram, 词表只用训练集拟合",
-            "split": "按原文分组 60/20/20, seed=7, 三集合文本不重叠且均覆盖四类",
-            "grid": {"lr": LR_GRID, "l2": L2_GRID, "epochs": epochs_grid},
-            "n_train": len(tr), "n_val": len(va), "n_test": len(te),
-            "labels": labels, "vocab_size": len(vocab),
-            "gradient": "平均交叉熵统一尺度(复制样本不变性见 tests/test_logreg_grad.py)",
-        },
-        "results": rows,
-        "chosen": chosen,
-        "chosen_test_metrics": test_metrics,
+    rows.sort(key=lambda r: (-r["val_macro_f1"], r["epochs"], r["lr"], r["l2"]))
+    chosen = choose(rows)
+    # 参数锁定后才读取测试特征，重新拟合仅使用原训练集。
+    final = SV.LogisticRegression(**{k: chosen[k] for k in ("lr", "epochs", "l2")})
+    final.fit(Xtr, ytr)
+    Xte, yte = encode(te)
+    pred = final.predict(Xte)
+    config = {
+        "data_seed": 20260101, "split_seed": SEED, "split_by": "原文分组 60/20/20",
+        "group_counts": dict(zip(("train", "val", "test"), map(len, groups))),
+        "n_train": len(tr), "n_val": len(va), "n_test": len(te),
+        "group_overlap": overlap, "labels": labels, "vocab_size": len(vocab),
+        "features": "按训练集拟合单字及二元字符词表，忽略未见特征",
+        "grid": {"lr": LR_GRID, "l2": L2_GRID, "epochs": epochs_grid},
+        "tolerance": TOLERANCE, "loss_curve": "逐轮更新后记录，从第 1 轮到最后一轮",
     }
-    os.makedirs("reports", exist_ok=True)
-    with open("reports/logreg_search.json", "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, indent=2)
+    return {
+        "config": config, "results": rows,
+        "chosen": {key: v for key, v in chosen.items() if key != "loss_curve"},
+        "chosen_test_metrics": TR.metrics(yte, pred),
+        "test_correct": int((yte == pred).sum()),
+        "test_predictions": {texts[i]["text_id"]: labels[y] for i, y in zip(te, pred)},
+    }
 
-    # ---- 收敛曲线: 每组 (lr,l2) 取 epochs 最大的那条, 图例标注验证/测试指标 ----
-    try:
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        plt = None
-    if plt is not None:
-        plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei"]
-        plt.rcParams["axes.unicode_minus"] = False
-        by_key = {}
-        for r in rows:
-            key = (r["lr"], r["l2"])
-            if key not in by_key or r["epochs"] > by_key[key]["epochs"]:
-                by_key[key] = r  # 明确取 epochs 最大的一条
-        curve_keys = [(0.02, 0.01), (0.05, 0.001), (0.5, 0.01),
-                      (0.5, 0.0001), (0.02, 0.0001), (0.1, 0.5)]
-        fig, ax = plt.subplots(figsize=(9, 5.5))
-        for key in curve_keys:
-            r = by_key.get(key)
-            if r is None:
-                continue
-            curve = r["loss_curve"]
-            xs = np.linspace(1, r["epochs"], len(curve))
-            label = f"lr={r['lr']}, l2={r['l2']} (val F1={r['val_macro_f1']})"
-            if (r["lr"], r["l2"], r["epochs"]) == (chosen["lr"], chosen["l2"], chosen["epochs"]):
-                label += f", test F1={test_metrics['macro_f1']}"
-            ax.plot(xs, curve, linewidth=1.2, label=label)
-        ax.set_xlabel("epoch(真实轮次)")
-        ax.set_ylabel("loss(平均交叉熵 + 0.5*l2*||w||^2)")
-        ax.set_title("逻辑回归收敛曲线(按原文分组三集划分)")
-        ax.legend(fontsize=8)
-        ax.grid(alpha=0.3)
-        os.makedirs("reports/figs", exist_ok=True)
-        fig.tight_layout()
-        fig.savefig("reports/figs/logreg_convergence.png", dpi=150)
-        print("fig saved: reports/figs/logreg_convergence.png")
 
-    # ---- 报告 ----
-    lines = ["# 逻辑回归超参数搜索(3.1.1, 第 2 批)", "",
-             f"- 特征: 词袋 + bigram, 词表只用训练集拟合(vocab {len(vocab)})",
-             f"- 划分: 按原文分组 60/20/20(seed=7), 训练 {len(tr)} / 验证 {len(va)} / 测试 {len(te)}, "
-             "三集合文本不重叠且均覆盖四类标签",
-             "- 梯度: 平均交叉熵统一尺度(复制样本不变性测试通过)",
-             f"- 网格: lr {LR_GRID} x l2 {L2_GRID} x epochs {epochs_grid}, 共 {len(rows)} 组, "
-             "验证集选参, 测试集只评一次",
-             "", "## 验证集 Top-10", "",
-             "| lr | l2 | epochs | val Acc | val Macro-F1 | 训练损失 | 耗时(s) |",
-             "|---|---|---|---|---|---|---|"] + [
-                f"| {r['lr']} | {r['l2']} | {r['epochs']} | {r['val_accuracy']} | "
-                f"{r['val_macro_f1']} | {r['train_loss']} | {r['sec']} |"
-                for r in rows[:10]]
-    lines += ["", "## 选参准则与结果", "",
-              "- 准则: 验证集 Macro-F1 最优 ±0.01 视为同水平; 同水平带内优先 epochs 更少"
-              "(训练开销与过拟合风险), 其次 lr 更小(收敛更平稳); 锁定后测试集只评估一次。",
-              f"- 验证集最优: lr={best['lr']}, l2={best['l2']}, epochs={best['epochs']}, "
-              f"val F1={best['val_macro_f1']}",
-              f"- 选中: lr={chosen['lr']}, l2={chosen['l2']}, epochs={chosen['epochs']}, "
-              f"val F1={chosen['val_macro_f1']}(与最优差 "
-              f"{round(best['val_macro_f1'] - chosen['val_macro_f1'], 4)}), "
-              f"耗时 {chosen['sec']}s(vs {best['sec']}s)",
-              f"- 锁定后测试集: Acc={test_metrics['accuracy']}, "
-              f"Macro-F1={test_metrics['macro_f1']}",
-              "", "## 观察", "",
-              "- 高学习率(lr=0.5)目标值震荡明显, 验证指标低于中低学习率;",
-              "- l2 与学习率耦合: 高 lr 需要更强的 l2 压制震荡, 低 lr 下大 l2 欠拟合;",
-              "- epochs 200 -> 400 指标趋于饱和(见收敛曲线);",
-              "- 阶段1(旧划分、旧梯度)记录保留在 reports/logreg_search_stage1.*。",
-              ""]
-    with open("reports/logreg_search.md", "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    print("done -> reports/logreg_search.json / .md")
-    print(f"best: lr={best['lr']} l2={best['l2']} ep={best['epochs']} valF1={best['val_macro_f1']}")
-    print(f"chosen: lr={chosen['lr']} l2={chosen['l2']} ep={chosen['epochs']} "
-          f"valF1={chosen['val_macro_f1']} test={test_metrics}")
+def compare_log(result, previous):
+    """完成选参、评测后再核对保存的旧日志。只比较同一参数，忽略机器耗时。"""
+    def key(row):
+        return row["lr"], row["l2"], row["epochs"]
+
+    saved = {key(row): row for row in previous["results"]}
+    rows = result["results"]
+    if len(saved) != len(rows) or set(saved) != {key(r) for r in rows}:
+        raise ValueError("新旧参数网格不同")
+    fields = ("train_loss", "val_accuracy", "val_macro_f1")
+    return {
+        "file": "reports/logreg_search.json",
+        "matching_rows": sum(all(saved[key(r)][f] == r[f] for f in fields) for r in rows),
+        "compared_fields": fields,
+        "chosen_matches": key(result["chosen"]) == key(previous["chosen"]),
+        "test_matches": result["chosen_test_metrics"] == previous["chosen_test_metrics"],
+        "previous_sample_end_mismatches": sum(
+            round(r["loss_curve"][-1], 4) != r["train_loss"] for r in saved.values()
+        ),
+    }
+
+
+def draw(result, out):
+    from scripts.plot_kmeans import plt, setup_font, TEAL, MUTED, INK, RULE
+
+    chosen = result["chosen"]
+    grid = result["config"]["grid"]
+    longest = max(grid["epochs"])
+    rows = {(r["lr"], r["l2"]): r for r in result["results"] if r["epochs"] == longest}
+    limits = (min(min(r["loss_curve"]) for r in rows.values()) - .08,
+              max(max(r["loss_curve"]) for r in rows.values()) + .06)
+    colors = [TEAL, "#7555AA", "#3E76BC", "#D38221", "#AF4C71"]
+    with plt.rc_context():
+        cn = setup_font()
+        fig, axes = plt.subplots(2, 3, figsize=(13, 7.6))
+        fig.subplots_adjust(left=.068, right=.964, top=.785, bottom=.105, wspace=.20, hspace=.45)
+        fig.text(.045, .922, "逻辑回归收敛曲线" if cn else "Logistic regression convergence",
+                 color=INK, size=21, weight="semibold")
+        legend = ("横轴为实际训练轮数，纵轴为平均交叉熵与 L2 惩罚之和。圆点表示选中组合的停止轮次。"
+                  if cn else "Epoch (x) and mean cross-entropy plus L2 penalty (y). The dot marks the selected stopping point.")
+        fig.text(.045, .858, legend, color=MUTED, size=11)
+        for ax, lr in zip(axes.flat, grid["lr"]):
+            for color, l2 in zip(colors, grid["l2"]):
+                curve = rows[lr, l2]["loss_curve"]
+                ax.plot(range(1, longest + 1), curve, color=color, lw=1.65, label=f"L2 = {l2}")
+                if lr == chosen["lr"] and l2 == chosen["l2"]:
+                    n = chosen["epochs"]
+                    ax.scatter(n, curve[n - 1], color=color, edgecolor="white", s=80, zorder=4)
+                    ax.annotate(f"{n}", (n, curve[n - 1]), xytext=(5, -17),
+                                textcoords="offset points", color=color, size=10)
+            ax.set_title(("学习率 " if cn else "Learning rate ") + str(lr), loc="left",
+                         color=INK, size=13)
+            ax.spines[:].set_visible(False)
+            ax.grid(axis="y", color=RULE, linewidth=.9)
+            ax.set_axisbelow(True)
+            ax.tick_params(length=0, labelcolor=MUTED, pad=5)
+            ax.set_xticks(np.unique(np.linspace(0, longest, 5).round().clip(min=1)))
+            ax.margins(x=.02)
+            ax.set_ylim(*limits)
+        keys, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(keys, labels, ncol=5, frameon=False, loc="upper right",
+                   bbox_to_anchor=(.973, .97), fontsize=10, labelcolor=INK, columnspacing=1.1)
+        card = axes[-1, -1]
+        card.set_axis_off()
+        card.text(0, 1, "最终选参" if cn else "Selected model", color=TEAL, size=15, weight="semibold")
+        test = result["chosen_test_metrics"]
+        lines = [
+            ("学习率" if cn else "Learning rate", chosen["lr"]),
+            ("L2 系数" if cn else "L2 penalty", chosen["l2"]),
+            ("训练轮数" if cn else "Epochs", chosen["epochs"]),
+            ("验证集 Macro-F1" if cn else "Validation Macro-F1", chosen["val_macro_f1"]),
+            ("测试集 Macro-F1" if cn else "Test Macro-F1", test["macro_f1"]),
+        ]
+        for i, (name, value) in enumerate(lines):
+            y = .80 - i * .19
+            card.text(0, y, name, size=11, color=MUTED)
+            card.text(.98, y, str(value), size=12, color=INK, weight="semibold", ha="right")
+            card.axhline(y - .06, color=RULE, lw=.9)
+        card.set_ylim(0, 1)
+        fig.text(.045, .025,
+                 (f"各曲线显示训练至第 {longest} 轮的轨迹。测试集只用于最终评价。" if cn
+                  else f"Curves run for {longest} epochs. Test data are reserved for final evaluation."),
+                 size=10.5, color=MUTED)
+        (out / "figs").mkdir(exist_ok=True)
+        fig.savefig(out / "figs/logreg_grouped.png", dpi=180, facecolor="white")
+        plt.close(fig)
+
+
+def markdown(result, plot):
+    config, rows, chosen = result["config"], result["results"], result["chosen"]
+    test = result["chosen_test_metrics"]
+    best = rows[0]["val_macro_f1"]
+    ties = sum(r["val_macro_f1"] == best for r in rows)
+    high = [r for r in rows if r["lr"] == max(LR_GRID)]
+    lines = ["# 逻辑回归分组复核", "",
+             f"数据种子 {config['data_seed']}，分组种子 {config['split_seed']}。"
+             f"训练、验证、测试分别为 {config['n_train']}、{config['n_val']}、{config['n_test']} 条。"
+             f"各集合没有相同原文，训练词表共 {config['vocab_size']} 个特征。", "",
+             f"{len(rows)} 组中的最高验证 Macro-F1 为 {best}，共 {ties} 组并列。"
+             f"保留距最高值不超过 {TOLERANCE} 的候选，依次优先较少的训练轮数、较小的学习率和较小的 L2 系数。",
+             f"最终选择学习率 {chosen['lr']}，L2 系数 {chosen['l2']}，训练 {chosen['epochs']} 轮。"
+             f"验证 Macro-F1 为 {chosen['val_macro_f1']}，测试准确率为 {test['accuracy']}，"
+             f"测试 Macro-F1 为 {test['macro_f1']}。", "",
+             f"学习率 {max(LR_GRID)} 对应的 {len(high)} 组中，{sum(r['increases'] > 0 for r in high)} 组"
+             f"出现逐轮损失上升超过 1e-10 的情况。其中 {sum(r['val_macro_f1'] == best for r in high)} 组"
+             "达到最高验证 Macro-F1。损失的稳定性和验证表现需分别判断。", ""]
+    if "comparison" in result:
+        comp = result["comparison"]
+        lines += [f"与原分组日志 [{comp['file']}](logreg_search.json) 对照，"
+                  f"{comp['matching_rows']} 组的最终训练损失、验证准确率和验证 Macro-F1 在四位小数下均一致。"
+                  f"原采样曲线有 {comp['previous_sample_end_mismatches']} 组的末点取四位小数后与最终训练损失不同。"
+                  "本次保留逐轮记录。", ""]
+    if plot:
+        lines += ["[查看收敛曲线](figs/logreg_grouped.png)", ""]
+    lines += ["| 学习率 | L2 | 轮数 | 验证准确率 | 验证 Macro-F1 | 末轮训练损失 |",
+              "|---:|---:|---:|---:|---:|---:|"]
+    for r in rows:
+        lines.append(f"| {r['lr']} | {r['l2']} | {r['epochs']} | {r['val_accuracy']} | "
+                     f"{r['val_macro_f1']} | {r['train_loss']} |")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--max-epochs", type=int, default=0, help="指定单个轮数进行试跑")
+    parser.add_argument("--out", type=Path, help="结果目录，快速试跑默认写入独立子目录")
+    parser.add_argument("--no-plot", action="store_true", help="跳过绘图")
+    args = parser.parse_args()
+    if args.max_epochs < 0:
+        parser.error("训练轮数不能为负数")
+    epochs = [args.max_epochs] if args.max_epochs else EPOCHS_GRID
+    out = args.out or ROOT / "reports" / ("logreg_trial" if args.max_epochs else "")
+    result = search(D.load_all(ROOT / "data")["texts"], epochs)
+    previous = ROOT / "reports/logreg_search.json"
+    if not args.max_epochs and previous.exists():
+        result["comparison"] = compare_log(result, json.loads(previous.read_text(encoding="utf-8")))
+    out.mkdir(parents=True, exist_ok=True)
+    if not args.no_plot:
+        draw(result, out)
+    (out / "logreg_grouped.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    (out / "logreg_grouped.md").write_text(markdown(result, not args.no_plot), encoding="utf-8")
+    print(f"完成 {len(result['results'])} 组，结果保存在 {out}")
+    print("选择", result["chosen"], "测试", result["chosen_test_metrics"])
 
 
 if __name__ == "__main__":

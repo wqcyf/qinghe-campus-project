@@ -1,0 +1,399 @@
+{
+  "config": {
+    "data_seed": 20260101,
+    "ratio": 0.2,
+    "split_seed": 42,
+    "model_seed": 42,
+    "k": 16,
+    "lr": 0.01,
+    "lam": 0.05,
+    "topk": 30,
+    "mf_epochs": 40,
+    "warm_mf_epochs": 30,
+    "cutoff": 10,
+    "cold_if_fewer_than": 3
+  },
+  "split": {
+    "users": 320,
+    "train": 4320,
+    "test": 970,
+    "cold_users": 20,
+    "cold_targets": 17,
+    "cold_with_target": 17,
+    "cold_avg_train_inter": 1.45,
+    "cold_avg_degree": 6.45,
+    "cold_avg_weighted_degree": 4.146
+  },
+  "references": {
+    "Popularity": {
+      "p@10": 0.1281,
+      "r@10": 0.4227,
+      "hits": 410,
+      "cold_p@10": 0.03,
+      "cold_hits": 6,
+      "cold_users": 20
+    },
+    "ItemKNN": {
+      "p@10": 0.2153,
+      "r@10": 0.7103,
+      "hits": 689,
+      "cold_p@10": 0.045,
+      "cold_hits": 9,
+      "cold_users": 20
+    },
+    "MF": {
+      "p@10": 0.1781,
+      "r@10": 0.5876,
+      "hits": 570,
+      "cold_p@10": 0.02,
+      "cold_hits": 4,
+      "cold_users": 20
+    },
+    "SocialMF 原符号": {
+      "alpha": 0.6,
+      "epochs": 40,
+      "p@10": 0.1422,
+      "r@10": 0.4691,
+      "hits": 455,
+      "cold_p@10": 0.01,
+      "cold_hits": 2,
+      "cold_users": 20
+    }
+  },
+  "grid": [
+    {
+      "alpha": 0.0,
+      "epochs": 40,
+      "p@10": 0.1781,
+      "r@10": 0.5876,
+      "hits": 570,
+      "cold_p@10": 0.02,
+      "cold_hits": 4,
+      "cold_users": 20
+    },
+    {
+      "alpha": 0.2,
+      "epochs": 40,
+      "p@10": 0.1878,
+      "r@10": 0.6196,
+      "hits": 601,
+      "cold_p@10": 0.02,
+      "cold_hits": 4,
+      "cold_users": 20
+    },
+    {
+      "alpha": 0.4,
+      "epochs": 40,
+      "p@10": 0.1912,
+      "r@10": 0.6309,
+      "hits": 612,
+      "cold_p@10": 0.025,
+      "cold_hits": 5,
+      "cold_users": 20
+    },
+    {
+      "alpha": 0.6,
+      "epochs": 20,
+      "p@10": 0.1753,
+      "r@10": 0.5784,
+      "hits": 561,
+      "cold_p@10": 0.02,
+      "cold_hits": 4,
+      "cold_users": 20
+    },
+    {
+      "alpha": 0.6,
+      "epochs": 40,
+      "p@10": 0.195,
+      "r@10": 0.6433,
+      "hits": 624,
+      "cold_p@10": 0.03,
+      "cold_hits": 6,
+      "cold_users": 20
+    },
+    {
+      "alpha": 0.6,
+      "epochs": 60,
+      "p@10": 0.205,
+      "r@10": 0.6763,
+      "hits": 656,
+      "cold_p@10": 0.045,
+      "cold_hits": 9,
+      "cold_users": 20
+    },
+    {
+      "alpha": 0.8,
+      "epochs": 40,
+      "p@10": 0.1975,
+      "r@10": 0.6515,
+      "hits": 632,
+      "cold_p@10": 0.045,
+      "cold_hits": 9,
+      "cold_users": 20
+    },
+    {
+      "alpha": 0.8,
+      "epochs": 60,
+      "p@10": 0.205,
+      "r@10": 0.6763,
+      "hits": 656,
+      "cold_p@10": 0.04,
+      "cold_hits": 8,
+      "cold_users": 20
+    },
+    {
+      "alpha": 1.0,
+      "epochs": 40,
+      "p@10": 0.1969,
+      "r@10": 0.6495,
+      "hits": 630,
+      "cold_p@10": 0.04,
+      "cold_hits": 8,
+      "cold_users": 20
+    },
+    {
+      "alpha": 2.0,
+      "epochs": 40,
+      "p@10": 0.1925,
+      "r@10": 0.6351,
+      "hits": 616,
+      "cold_p@10": 0.035,
+      "cold_hits": 7,
+      "cold_users": 20
+    }
+  ],
+  "cross": [
+    [
+      0.6,
+      40
+    ],
+    [
+      0.6,
+      60
+    ],
+    [
+      0.8,
+      40
+    ],
+    [
+      0.8,
+      60
+    ]
+  ],
+  "selected": {
+    "alpha": 0.6,
+    "epochs": 60,
+    "p@10": 0.205,
+    "r@10": 0.6763,
+    "hits": 656,
+    "cold_p@10": 0.045,
+    "cold_hits": 9,
+    "cold_users": 20
+  },
+  "variants": {
+    "邻居预热": {
+      "p@10": 0.2003,
+      "r@10": 0.6608,
+      "hits": 641,
+      "cold_p@10": 0.035,
+      "cold_hits": 7,
+      "cold_users": 20
+    },
+    "热门混合": {
+      "p@10": 0.2041,
+      "r@10": 0.6732,
+      "hits": 653,
+      "cold_p@10": 0.03,
+      "cold_hits": 6,
+      "cold_users": 20
+    },
+    "邻居投影": {
+      "p@10": 0.2047,
+      "r@10": 0.6753,
+      "hits": 655,
+      "cold_p@10": 0.04,
+      "cold_hits": 8,
+      "cold_users": 20
+    },
+    "好友交互传播": {
+      "p@10": 0.2034,
+      "r@10": 0.6711,
+      "hits": 651,
+      "cold_p@10": 0.02,
+      "cold_hits": 4,
+      "cold_users": 20
+    }
+  },
+  "stability": [
+    {
+      "split_seed": 0,
+      "socialmf": [
+        {
+          "alpha": 0.6,
+          "epochs": 60,
+          "p@10": 0.2025,
+          "r@10": 0.668,
+          "hits": 648,
+          "cold_p@10": 0.025,
+          "cold_hits": 5,
+          "cold_users": 20
+        },
+        {
+          "alpha": 0.8,
+          "epochs": 60,
+          "p@10": 0.2028,
+          "r@10": 0.6691,
+          "hits": 649,
+          "cold_p@10": 0.025,
+          "cold_hits": 5,
+          "cold_users": 20
+        }
+      ],
+      "itemknn": {
+        "p@10": 0.2062,
+        "r@10": 0.6804,
+        "hits": 660,
+        "cold_p@10": 0.04,
+        "cold_hits": 8,
+        "cold_users": 20
+      }
+    },
+    {
+      "split_seed": 7,
+      "socialmf": [
+        {
+          "alpha": 0.6,
+          "epochs": 60,
+          "p@10": 0.1997,
+          "r@10": 0.6588,
+          "hits": 639,
+          "cold_p@10": 0.035,
+          "cold_hits": 7,
+          "cold_users": 20
+        },
+        {
+          "alpha": 0.8,
+          "epochs": 60,
+          "p@10": 0.2013,
+          "r@10": 0.6639,
+          "hits": 644,
+          "cold_p@10": 0.04,
+          "cold_hits": 8,
+          "cold_users": 20
+        }
+      ],
+      "itemknn": {
+        "p@10": 0.2059,
+        "r@10": 0.6794,
+        "hits": 659,
+        "cold_p@10": 0.055,
+        "cold_hits": 11,
+        "cold_users": 20
+      }
+    },
+    {
+      "split_seed": 21,
+      "socialmf": [
+        {
+          "alpha": 0.6,
+          "epochs": 60,
+          "p@10": 0.2059,
+          "r@10": 0.6794,
+          "hits": 659,
+          "cold_p@10": 0.03,
+          "cold_hits": 6,
+          "cold_users": 20
+        },
+        {
+          "alpha": 0.8,
+          "epochs": 60,
+          "p@10": 0.2066,
+          "r@10": 0.6814,
+          "hits": 661,
+          "cold_p@10": 0.03,
+          "cold_hits": 6,
+          "cold_users": 20
+        }
+      ],
+      "itemknn": {
+        "p@10": 0.2206,
+        "r@10": 0.7278,
+        "hits": 706,
+        "cold_p@10": 0.045,
+        "cold_hits": 9,
+        "cold_users": 20
+      }
+    },
+    {
+      "split_seed": 42,
+      "socialmf": [
+        {
+          "alpha": 0.6,
+          "epochs": 60,
+          "p@10": 0.205,
+          "r@10": 0.6763,
+          "hits": 656,
+          "cold_p@10": 0.045,
+          "cold_hits": 9,
+          "cold_users": 20
+        },
+        {
+          "alpha": 0.8,
+          "epochs": 60,
+          "p@10": 0.205,
+          "r@10": 0.6763,
+          "hits": 656,
+          "cold_p@10": 0.04,
+          "cold_hits": 8,
+          "cold_users": 20
+        }
+      ],
+      "itemknn": {
+        "p@10": 0.2153,
+        "r@10": 0.7103,
+        "hits": 689,
+        "cold_p@10": 0.045,
+        "cold_hits": 9,
+        "cold_users": 20
+      }
+    },
+    {
+      "split_seed": 100,
+      "socialmf": [
+        {
+          "alpha": 0.6,
+          "epochs": 60,
+          "p@10": 0.1941,
+          "r@10": 0.6402,
+          "hits": 621,
+          "cold_p@10": 0.015,
+          "cold_hits": 3,
+          "cold_users": 20
+        },
+        {
+          "alpha": 0.8,
+          "epochs": 60,
+          "p@10": 0.1953,
+          "r@10": 0.6443,
+          "hits": 625,
+          "cold_p@10": 0.015,
+          "cold_hits": 3,
+          "cold_users": 20
+        }
+      ],
+      "itemknn": {
+        "p@10": 0.2081,
+        "r@10": 0.6866,
+        "hits": 666,
+        "cold_p@10": 0.015,
+        "cold_hits": 3,
+        "cold_users": 20
+      }
+    }
+  ],
+  "cold_mean": {
+    "SocialMF 0.6": 0.03,
+    "SocialMF 0.8": 0.03,
+    "ItemKNN": 0.04
+  }
+}

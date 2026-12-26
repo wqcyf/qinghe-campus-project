@@ -46,7 +46,6 @@ class RetryTest(unittest.TestCase):
                 (urllib.error.URLError(TimeoutError()), "timeout"),
                 (urllib.error.URLError("example-only"), "network_error"),
                 (ConnectionResetError(), "network_error"),
-                (urllib.error.HTTPError("url", 503, "unavailable", {}, None), "http_503"),
             ]:
                 with self.subTest(code=code), patch.object(
                     llm_client, "_post_json", side_effect=[bad] * 3
@@ -63,11 +62,29 @@ class RetryTest(unittest.TestCase):
                     self.assertNotIn("example-only", json.dumps(result))
                     self.assertEqual(self.client.backend, "local")
 
+    def test_http_responses_closed_before_retry_or_fallback(self):
+        errors = [urllib.error.HTTPError("url", 503, "unavailable", {}, None) for _ in range(3)]
+        with patch.object(llm_client.time, "sleep"), patch.object(
+            llm_client, "_post_json", side_effect=errors
+        ) as request:
+            result = self.client.moderate(TEXT)
+        self.assertEqual(request.call_count, 3)
+        self.assertEqual(result["retries"], 2)
+        self.assertEqual(result["fallback_reason"], "http_503")
+        self.assertEqual(result["label"], "ad")
+        self.assertTrue(all(error.closed for error in errors))
+
+        failure = urllib.error.HTTPError("url", 503, "unavailable", {}, None)
+        with patch.object(llm_client, "_post_json", side_effect=failure):
+            self.client.explain("u0100", "讲座", "你读过讲座通知")
+        self.assertTrue(failure.closed)
+
     def test_rejected_credentials_stop_immediately(self):
         error = urllib.error.HTTPError("url", 401, "unauthorized", {}, None)
         with patch.object(llm_client, "_post_json", side_effect=error) as request:
             result = self.client.moderate(TEXT)
         self.assertEqual(request.call_count, 1)
+        self.assertTrue(error.closed)
         self.assertEqual(result["retries"], 0)
         self.assertEqual(result["fallback_reason"], "http_401")
 
