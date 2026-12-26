@@ -1,0 +1,98 @@
+校园社群项目分工与个人收尾计划
+
+2026 年 12 月 23 日更新
+
+同学的工作已经交付。后续由 wqcyf 一人完成开发、验收和视频讲解。前三批已经完成，下一批从最新 dev 开始页面联调和结果复核。
+
+一、已经完成的工作
+
+czb-Vey 已交付逻辑回归参数搜索与曲线、SocialMF 冷启动实验、推荐过滤、评分预计算、缓存、批量解释、性能日志和推荐依据。8 次提交已通过 PR #1 合入远端 dev，合并提交为 d9192ca，文件内容与 3eb2151 完全相同。保留原作者和实验记录。
+
+wqcyf 已完成数据画像、二元特征、晚间字段、标注核验、三个历史版本的复查、系统设计和阶段报告。核验脚本、报告和单人演示安排来自 docs/project-review 分支。
+
+二、按顺序完成五批工作
+
+第一批  已合并已有成果并确认启动版本
+
+本批以包含同学成果的 d9192ca 为基础，将 docs/project-review 合入 dev，保留双方原始提交。以下命令用于在合并后的版本上复核。先确认工作区没有未保存的改动。
+
+git fetch origin
+git switch dev
+git pull --ff-only origin dev
+git log --graph --oneline -15
+source .venv/bin/activate
+python scripts/analyze_data.py
+python scripts/verify_snapshots.py
+LLM_BACKEND=mock python app/main.py
+
+验收时打开 http://127.0.0.1:8000，用 u0100 检查未读推荐和来源。确认 scripts/exp_socialmf.py、scripts/verify_snapshots.py 和 reports/阶段实验报告.txt 同时存在。固定快照脚本只验证三个历史提交，后面的新功能要在当前版本另测。停止服务后检查结果差异。
+
+第二批  已完成 K-Means 实验
+
+wqcyf 在 feat/kmeans 分支完成了训练去重、首次分配修复、收敛记录和多种子参数搜索。六组基线结果保持一致。新增实验共 35 组，全部收敛。选择 k 为 2，沿用种子 42 展示。运行以下命令复核。
+
+python -m pip install -r requirements-experiments.txt
+python scripts/check_kmeans.py
+python scripts/exp_kmeans.py
+python -m unittest discover -s tests -v
+
+对照结果见 reports/kmeans_check.json。逐轮记录见 reports/kmeans_search.json，结果表见 reports/kmeans_search.md。录制时打开 reports/figs/kmeans_convergence.png 和 reports/figs/kmeans_selection.png，讲解选参依据。正文见 reports/KMeans实验报告.txt。
+
+第三批  已完成内容审核模块改造与对照实验
+
+wqcyf 在 feat/moderation 分支完成证据定位、JSON 校验、重试和离线降级。对照版本为 d182a52。保留原有推荐解释接口和离线分类规则，在项目根目录执行以下命令。
+
+python scripts/exp_moderation.py
+python scripts/check_moderation.py
+python -m unittest discover -s tests -v
+
+打开 reports/moderation_samples.jsonl 搜索 t0587，核对原证据末尾的“加”和修复后的“加微信”。在 reports/moderation_comparison.json 中核对 200 条消息的准确率、Macro-F1、证据回溯及触发词覆盖。违规预测的原文回溯率维持 96/96，触发词覆盖由 64/96 提高到 96/96。
+
+打开 reports/moderation_cases.json 对照 retry_then_success 与 invalid_json。前者重试一次后采用有效模型响应，后者两次重试后由离线规则拦截。两者均由模拟响应触发。完整说明见 reports/审核模块实验报告.txt。
+
+第四批  完成页面联调，核验已有成果
+
+建议分支为 feat/integration。先处理会影响演示的功能，再核对需要写进报告的结果。复用同学的脚本、模型和测试数据，保留原始日志，最终结果另存。
+
+页面和发布
+登录、推荐流、发布、审核记录四个视图要能连续操作。前端发送登录后的 user_id 和正文，后端校验作者，避免把发布记作收藏。正常帖子进入候选池并刷新缓存，发布者不收到自己的新帖。违规帖子不入池。审核记录展示完整原文、高亮片段和实际后端。使用文本节点展示外部输入。
+
+推荐依据
+在发布新帖之前，检查 u0100 的未读记录、u0320 的零历史理由和 u0001 的已读完提示。核查 u0036 收到的 i0031 是否仍引用没有计入分数的 i0050。评分和解释使用同一份 Top30 相似度矩阵，扫描所有用户确认没有零贡献来源。零历史用户展示真实热门或社交依据。
+
+推荐实验
+同学已完成 SocialMF 离线实验。目前网页启动时使用 ItemKNN。为明确满足接入要求，建议让服务能切换到已有 SocialMF，展示实际算法和匹配的推荐依据。报告表格应从同一次训练读取整体与冷启动指标。种子 42、60 轮时，alpha 为 0.6 的冷启动 P@10 为 0.045，alpha 为 0.8 时为 0.040。按此检查 scripts/exp_socialmf.py 生成的表格。
+
+分类实验
+保留同学已有的 75 组搜索和原始曲线。复核 ml/supervised.py 的权重梯度与平均损失是否一致，修正尺度后再运行原有搜索流程。旧测试集 225 条原文全部在训练集中出现过。正式选参按相同原文分组，训练集拟合词表、验证集选参、测试集做最终评价。核对图例、轮数和日志，区分原实验与补充实验。
+
+性能实验
+等功能稳定后复用 scripts/bench_recommend.py。统一前后版本的模型、请求序列、k、随机种子和预热方式。建议种子 42、k 为 10，预热 200 次后保留缓存、清空计时，再测 1000 次。分别保存端到端、命中、未命中及各阶段的 P95。旧日志的客户端和服务端统计窗口不同，原数据只用于说明早期版本。
+
+完成标准是同一版本能跑完页面流程，解释、实验表格和性能数据均有可核验依据。若时间紧，先完成五项必做，暂缓选做和额外美化。
+
+第五批  汇总结果并单人录制
+
+更新阶段报告中的旧分支状态和未来分工，把实际完成的改动、脚本、种子、输出文件及版本一一对应。明确区分同学的原始交付和自己接手后的修正。贡献比例按实际工作核定。核对最终分支已包含两个人的原始提交，保留最终版本号并用干净环境试跑一次。
+
+按最新课程通知以 3 至 5 分钟视频为主要交付。由 wqcyf 一人操作并讲解两人合作成果。建议四分钟内这样安排。
+
+0 分 00 秒至 0 分 25 秒  介绍场景、分工和离线运行方式。
+0 分 25 秒至 1 分 05 秒  展示两张收敛曲线，说明最终选参。
+1 分 05 秒至 1 分 55 秒  展示未读推荐、依据与冷启动对照。
+1 分 55 秒至 2 分 55 秒  正常发布、换账号查看、广告拦截、证据高亮与降级测试。
+2 分 55 秒至 3 分 35 秒  对比同一口径下的 P95，指出主要改善阶段。
+3 分 35 秒至 4 分 00 秒  展示 Git 历史、复现命令及输出位置。
+
+三、提交记录与完成条件
+
+后续由 wqcyf 用自己的账号提交。每批从最新 dev 创建功能分支，按实际修复、测试、实验结果和报告更新提交。上一批合入 dev 后再开始依赖它的工作。
+
+任务书要求两人账号交错提交不少于 40 次。核对最终交付分支的历史时，保留作者、分支与提交说明。下面的计数只统计基线导入后的非合并提交，便于逐项检查工作内容。个人后续提交能增加总数，双账号交错情况需要结合实际协作记录判断。
+
+合并后可以用以下命令核对远端 dev。最后提交仓库时，将 origin/dev 替换为实际交付分支。
+
+git fetch origin
+git log --graph --oneline --decorate origin/dev
+git shortlog -sn --no-merges 50aef73..origin/dev
+git rev-list --count --no-merges 50aef73..origin/dev

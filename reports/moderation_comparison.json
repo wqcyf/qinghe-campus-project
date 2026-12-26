@@ -1,0 +1,123 @@
+{
+  "baseline_commit": "9a0c973afcdcf44d3d5307ee4c448f4e6faf0f59",
+  "backend": "mock",
+  "data_seed": 20260101,
+  "sampling": "data/texts.csv 原顺序前 200 条，不重排",
+  "trigger_patterns": {
+    "ad": "微信|代写|刷单|返利|代理",
+    "abuse": "脑子|笑死|滚|丢人|配",
+    "privacy": "身份证|手机号|住址|钥匙"
+  },
+  "before": {
+    "correct": 165,
+    "total": 200,
+    "accuracy": 0.825,
+    "macro_f1": 0.809132058229276,
+    "confusion_true_by_predicted": {
+      "normal": {
+        "normal": 86,
+        "ad": 2,
+        "abuse": 5,
+        "privacy": 0
+      },
+      "ad": {
+        "normal": 9,
+        "ad": 32,
+        "abuse": 3,
+        "privacy": 0
+      },
+      "abuse": {
+        "normal": 9,
+        "ad": 0,
+        "abuse": 28,
+        "privacy": 0
+      },
+      "privacy": {
+        "normal": 0,
+        "ad": 1,
+        "abuse": 6,
+        "privacy": 19
+      }
+    },
+    "nonempty_in_text": 96,
+    "flagged": 96,
+    "flagged_in_text": 96,
+    "eligible": 96,
+    "trigger_covered": 64
+  },
+  "after": {
+    "correct": 165,
+    "total": 200,
+    "accuracy": 0.825,
+    "macro_f1": 0.809132058229276,
+    "confusion_true_by_predicted": {
+      "normal": {
+        "normal": 86,
+        "ad": 2,
+        "abuse": 5,
+        "privacy": 0
+      },
+      "ad": {
+        "normal": 9,
+        "ad": 32,
+        "abuse": 3,
+        "privacy": 0
+      },
+      "abuse": {
+        "normal": 9,
+        "ad": 0,
+        "abuse": 28,
+        "privacy": 0
+      },
+      "privacy": {
+        "normal": 0,
+        "ad": 1,
+        "abuse": 6,
+        "privacy": 19
+      }
+    },
+    "nonempty_in_text": 96,
+    "flagged": 96,
+    "flagged_in_text": 96,
+    "eligible": 96,
+    "trigger_covered": 96
+  },
+  "changed_labels": 0,
+  "newly_covered_ids": [
+    "t0604",
+    "t0587",
+    "t0413",
+    "t0823",
+    "t0681",
+    "t0439",
+    "t0469",
+    "t0774",
+    "t0752",
+    "t0518",
+    "t0797",
+    "t0788",
+    "t0485",
+    "t0562",
+    "t0481",
+    "t0416",
+    "t0870",
+    "t0764",
+    "t0656",
+    "t0885",
+    "t0623",
+    "t0177",
+    "t0445",
+    "t0541",
+    "t0550",
+    "t0698",
+    "t0097",
+    "t0892",
+    "t0806",
+    "t0759",
+    "t0228",
+    "t0625"
+  ],
+  "lost_coverage_ids": [],
+  "retries": 0,
+  "fallbacks": 0
+}

@@ -19,6 +19,9 @@
   },
   "D2_texts": {
     "n_texts": 900,
+    "unique_texts": 121,
+    "texts_with_multiple_labels": 49,
+    "reference": "合成模板关键词规则，与 CSV 标签逐条比较",
     "label_dist": {
       "privacy": 140,
       "abuse": 170,
@@ -80,6 +83,13 @@
   },
   "D4_context": {
     "n_rows": 5290,
+    "alignment_keys": [
+      "user_id",
+      "item_id",
+      "hour",
+      "device"
+    ],
+    "aligned_rows": 5290,
     "aligned_with_interactions": true,
     "is_weekend_equals_hour_ge_18_ratio": 1.0,
     "evening_ratio": 0.252,

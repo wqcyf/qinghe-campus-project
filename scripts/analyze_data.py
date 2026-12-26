@@ -23,7 +23,7 @@ def _read_csv(path):
 
 
 def _rule_label(text):
-    """基于语料模板词的独立规则基准，用于评估 A/B 标注组的一致性与冲突率。"""
+    """用合成模板中的关键词推断类别，供核对存储标签使用。"""
     if re.search(r"微信|代写|刷单|返利|低价出售|私聊", text):
         return "ad"
     if re.search(r"脑子|笑死|滚出去|没上过学|配问", text):
@@ -89,7 +89,12 @@ def analyze(data_dir):
     a_agree = sum(t["label"] == _rule_label(t["text"]) for t in group_a)
     b_agree = sum(t["label"] == _rule_label(t["text"]) for t in group_b)
 
-    # 冲突混淆矩阵 (标注标签 vs 文本语义基准标签)
+    # 每个原文可能重复生成，且存储标签不一定相同。
+    by_text = defaultdict(set)
+    for t in texts:
+        by_text[t["text"]].add(t["label"])
+
+    # 冲突混淆矩阵 (标注标签 vs 模板规则)
     conflict_pairs = Counter(
         (t["label"], _rule_label(t["text"]))
         for t in texts
@@ -98,6 +103,9 @@ def analyze(data_dir):
 
     d2 = {
         "n_texts": len(texts),
+        "unique_texts": len(by_text),
+        "texts_with_multiple_labels": sum(len(s) > 1 for s in by_text.values()),
+        "reference": "合成模板关键词规则，与 CSV 标签逐条比较",
         "label_dist": label_dist,
         "label_source_dist": src_dist,
         "groupB_ratio": round(len(group_b) / len(texts), 4),
@@ -146,9 +154,13 @@ def analyze(data_dir):
     evening_cnt = sum(int(c["is_weekend"]) for c in ctx)
     device_dist = dict(Counter(c["device"] for c in ctx))
 
+    keys = ("user_id", "item_id", "hour", "device")
+    aligned = sum(all(c[k] == r[k] for k in keys) for c, r in zip(ctx, inter))
     d4 = {
         "n_rows": len(ctx),
-        "aligned_with_interactions": len(ctx) == len(inter),
+        "alignment_keys": list(keys),
+        "aligned_rows": aligned,
+        "aligned_with_interactions": aligned == len(ctx) == len(inter),
         "is_weekend_equals_hour_ge_18_ratio": round(match_evening / len(ctx), 4),
         "evening_ratio": round(evening_cnt / len(ctx), 4),
         "device_dist": device_dist,
@@ -179,10 +191,11 @@ def write_outputs(report, out_dir):
         "## 2. D2 文本语料与标注一致性",
         f"- 规模: {d2['n_texts']} 条, 类别分布: {d2['label_dist']}",
         f"- 标注来源: {d2['label_source_dist']} (groupB 占比 {d2['groupB_ratio']*100:.2f}%)",
-        f"- groupA 与文本语义一致率: {d2['groupA_consistency_with_content']*100:.2f}%",
-        f"- groupB 与文本语义一致率: {d2['groupB_consistency_with_content']*100:.2f}%",
+        f"- 不重复原文 {d2['unique_texts']} 种，其中 {d2['texts_with_multiple_labels']} 种对应多个标签。",
+        f"- groupA 标签与模板规则一致率: {d2['groupA_consistency_with_content']*100:.2f}%",
+        f"- groupB 标签与模板规则一致率: {d2['groupB_consistency_with_content']*100:.2f}%",
         f"- 整体一致率: {d2['overall_consistency']*100:.2f}%, Cohen's Kappa = {d2['cohen_kappa_overall']}",
-        f"- 标注冲突总数: {d2['conflict_count']} 条 (理论分类准确率上限约 {d2['overall_consistency']*100:.2f}%)",
+        f"- 规则与标签不一致的记录有 {d2['conflict_count']} 条。该统计无法确定分类准确率上限，也无法衡量两位人工标注员之间的一致性。",
         "",
         "## 3. D3 社交关系",
         f"- 无向边数: {d3['n_edges']}, 平均度: {d3['avg_degree']}, 最大度: {d3['max_degree']}, 孤立节点: {d3['isolated_users']}",
@@ -190,7 +203,7 @@ def write_outputs(report, out_dir):
         f"- 冷启动用户中有社交好友的比例: {d3['cold_users_with_friends']}, 冷启动用户平均好友数: {d3['cold_users_avg_degree']}",
         "",
         "## 4. D4 情境特征核验",
-        f"- 行数: {d4['n_rows']} (与 D1 对齐: {d4['aligned_with_interactions']})",
+        f"- 行数: {d4['n_rows']}，与 D1 的用户、内容、时段和设备均相同的行数为 {d4['aligned_rows']}，完全对齐: {d4['aligned_with_interactions']}",
         f"- is_weekend 与 (hour >= 18) 吻合率: {d4['is_weekend_equals_hour_ge_18_ratio']*100:.2f}%",
         f"- 晚间交互占比: {d4['evening_ratio']*100:.2f}%, 设备分布: {d4['device_dist']}",
         f"- 核验结论: {d4['naming_issue']}",

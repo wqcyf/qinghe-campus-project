@@ -2,12 +2,22 @@
 import numpy as np
 
 
-def kmeans(X, k, seed=42, iters=100):
-    """标准 K-Means: 随机选点初始化 + 最近质心分配 + 质心更新。"""
-    rng = np.random.default_rng(seed)
+def normalize_rows(R):
+    """按用户做 L2 归一化，零交互用户保留零向量。"""
+    return R / (np.linalg.norm(R, axis=1, keepdims=True) + 1e-9)
+
+
+def kmeans(X, k, seed=42, iters=100, *, history=None):
+    """返回标签、质心和簇内平方和。传入空列表 history 可记录每次更新后的平方和。"""
     X = np.asarray(X, dtype=np.float64)
+    if X.ndim != 2 or not np.isfinite(X).all() or X.shape[1] == 0:
+        raise ValueError("X 应为有限数值组成的二维特征矩阵")
+    if not 1 <= k <= len(X) or iters < 1:
+        raise ValueError("k 应在 1 到样本数之间，迭代上限至少为 1")
+    rng = np.random.default_rng(seed)
     C = X[rng.choice(len(X), k, replace=False)].copy()
-    labels = np.zeros(len(X), dtype=int)
+    # 首次分配即使全为 0 也必须更新质心。
+    labels = np.full(len(X), -1, dtype=int)
     for _ in range(iters):
         d = ((X[:, None, :] - C[None, :, :]) ** 2).sum(axis=2)
         new = d.argmin(axis=1)
@@ -15,9 +25,12 @@ def kmeans(X, k, seed=42, iters=100):
             break
         labels = new
         for j in range(k):
-            if (labels == j).any():
-                C[j] = X[labels == j].mean(axis=0)
-    inertia = ((X - C[labels]) ** 2).sum()
+            mask = labels == j
+            if mask.any():  # 空簇保留原质心，下一轮仍可分配到样本。
+                C[j] = X[mask].mean(axis=0)
+        if history is not None:
+            history.append(float(((X - C[labels]) ** 2).sum()))
+    inertia = history[-1] if history is not None else float(((X - C[labels]) ** 2).sum())
     return labels, C, inertia
 
 
@@ -43,5 +56,8 @@ def silhouette(X, labels):
 
 def choose_k(X, ks=(2, 3, 4, 5, 6, 8), seed=42):
     """遍历候选 k, 返回 [(k, silhouette, inertia), ...]。"""
-    return [(k, silhouette(X, kmeans(X, k, seed)[0]), kmeans(X, k, seed)[2])
-            for k in ks]
+    results = []
+    for k in ks:
+        labels, _, inertia = kmeans(X, k, seed)
+        results.append((k, silhouette(X, labels), inertia))
+    return results
