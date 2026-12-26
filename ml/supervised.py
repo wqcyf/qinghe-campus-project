@@ -38,8 +38,10 @@ class LogisticRegression:
         for _ in range(self.epochs):
             P = _softmax(X @ self.w_ + self.b_)
             err = P - Y
-            # 权重衰减项保证参数不会无限增长
-            self.w_ -= self.lr * (X.T @ err + self.l2 * self.w_)
+            # 权重衰减项保证参数不会无限增长。
+            # 梯度按平均交叉熵统一尺度: w 的交叉熵梯度除以样本数 n, 与 b 的
+            # mean 更新一致; 这样单步更新量与批次大小无关(复制样本不改变更新)。
+            self.w_ -= self.lr * (X.T @ err / n + self.l2 * self.w_)
             self.b_ -= self.lr * err.mean(axis=0)
             P2 = _softmax(X @ self.w_ + self.b_)  # 更新后的目标值, 曲线按迭代后状态记录
             ce = -(Y * np.log(P2 + 1e-12)).sum() / n
