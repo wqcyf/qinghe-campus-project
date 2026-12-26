@@ -144,13 +144,21 @@ def recommend(user_id: str, k: int = 10):
     i = int(user_id[1:]) - 1
     t1 = time.perf_counter()
     S = ENGINE["score"]
-    # 新内容曝光加成与协同分叠加, 之后过滤已读、取 Top-K
     scores = S[i] + ENGINE["boost"]
-    cand = [j for j in np.argsort(scores)[::-1] if R[i, j] == 0][:k]
+    no_history = R[i].sum() == 0
+    if no_history:
+        # 无历史用户: 协同分全为 0, 排序会退化为任意序; 改为热门+曝光兜底,
+        # 依据是真实热门计数, 不写"兴趣相近"
+        pop = ENGINE["rec"].pop_
+        scores = pop + ENGINE["boost"] * pop.max()
+        cand = [int(j) for j in np.argsort(scores)[::-1]][:k]
+    else:
+        # 新内容曝光加成与协同分叠加, 之后过滤已读、取 Top-K
+        cand = [j for j in np.argsort(scores)[::-1] if R[i, j] == 0][:k]
     t2 = time.perf_counter()
     items = {it["item_id"]: it for it in DATA["items"]}
     read_idx = np.where(R[i] > 0)[0]
-    Sim = ENGINE["rec"].S_  # 物品相似度矩阵(评分 = R @ S, 见 ml/recommend.ItemKNN)
+    Sim = ENGINE["rec"].S_  # 截断后的相似度矩阵, 评分与证据共用(见 ItemKNN.fit)
     recs = []
     for j in cand:
         it = items[f"i{j + 1:04d}"]
@@ -163,6 +171,14 @@ def recommend(user_id: str, k: int = 10):
                          "reason": "刚发布的新内容, 正在优先曝光",
                          "evidence": []})
             continue
+        if no_history:
+            # 热门兜底: 依据 = 该内容的真实浏览计数
+            recs.append({"item_id": it["item_id"], "title": it["title"],
+                         "category": it["category"],
+                         "score": round(float(pop[j]), 1),
+                         "reason": f"当前社区热门, 已有 {int(pop[j])} 次浏览",
+                         "evidence": [{"type": "popularity", "count": int(pop[j])}]})
+            continue
         # 协同过滤依据: 找对该候选贡献最大的已读物品(与评分公式 R@S 完全一致)
         contribs = sorted(((k, float(Sim[k, j])) for k in read_idx if Sim[k, j] > 0),
                           key=lambda t: -t[1])[:2]
@@ -174,7 +190,8 @@ def recommend(user_id: str, k: int = 10):
                          "similarity": round(sim, 4)} for s, (_, sim) in
                         zip(src_items, contribs)]
         else:
-            basis = f"与你关注方向相近的《{it['category']}》内容"
+            # 协同分有值但无单条贡献(理论上不该出现): 不给理由, 不假装依据
+            basis = "综合你的阅读记录推荐"
             evidence = []
         recs.append({"item_id": it["item_id"], "title": it["title"],
                      "category": it["category"],

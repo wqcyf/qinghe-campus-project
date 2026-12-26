@@ -28,17 +28,20 @@ class ItemKNN:
         norm = np.sqrt((R ** 2).sum(axis=0))
         self.S_ = num / (norm[:, None] * norm[None, :] + 1e-9)
         np.fill_diagonal(self.S_, 0.0)
+        self.pop_ = R.sum(axis=0)  # 热门计数, 供无历史用户的兜底依据
+        # Top-K 截断在 fit 阶段完成并固化到 self.S_: 评分(score)与推荐证据
+        # (app/main.py)共用同一份截断后的矩阵, "展示的相似度"即"实际贡献",
+        # 修复此前证据引用未截断相似度、来源未参与评分的问题。
+        if self.topk < self.S_.shape[0]:
+            for j in range(self.S_.shape[0]):
+                keep = np.argsort(self.S_[j])[::-1][:self.topk]
+                mask = np.zeros(self.S_.shape[0], dtype=bool)
+                mask[keep] = True
+                self.S_[j, ~mask] = 0.0
         return self
 
     def score(self, R):
-        S = self.S_.copy()
-        for j in range(S.shape[0]):
-            if self.topk < S.shape[0]:
-                keep = np.argsort(S[j])[::-1][:self.topk]
-                mask = np.zeros(S.shape[0], dtype=bool)
-                mask[keep] = True
-                S[j, ~mask] = 0.0
-        return R @ S
+        return R @ self.S_
 
 
 class MF:
