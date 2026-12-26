@@ -53,3 +53,33 @@ class FeedTest(unittest.TestCase):
                                  int(web.R[web.W[i] > 0, j].sum()))
                 self.assertAlmostEqual(evidence["user_value"] * evidence["item_value"],
                                        evidence["products"][evidence["dimension"] - 1])
+
+    def test_identical_mock_results_and_measurement_window(self):
+        from unittest.mock import patch
+        samples = []
+        for mode in (False, True):
+            with patch.object(web, "OPTIMIZED", mode):
+                web.ENGINE["cache"].clear()
+                calls = web.stats()["llm_calls"]
+                first = web.recommend("u0036")
+                cached = web.recommend("u0036")
+                self.assertEqual(first.headers["X-Cache"], "MISS")
+                self.assertEqual(cached.headers["X-Cache"], "HIT")
+                self.assertEqual(first.body, cached.body)
+                self.assertEqual(web.perf(limit=2)["hit_rate"], 0.5)
+                self.assertEqual(web.perf(limit=1)["hit_rate"], 1)
+                self.assertEqual(web.stats()["llm_calls"] - calls, 0 if mode else 10)
+                samples.append(first.body)
+        self.assertEqual(*samples)
+        self.assertEqual(web._pct(list(range(1, 101)), 95), 95)
+        with self.assertRaises(HTTPException):
+            web.perf(limit=0)
+
+    def test_broken_batch_keeps_basis_without_more_requests(self):
+        from unittest.mock import patch
+        client = web.llm_client.LLMClient(backend="local")
+        rows = [{"title": "社团", "reason": "你读过类似内容"}] * 5
+        with patch.object(client, "chat", return_value="malformed") as call:
+            result = client.explain_batch("u0100", rows)
+        self.assertEqual(result, ["你读过类似内容"] * 5)
+        call.assert_called_once()

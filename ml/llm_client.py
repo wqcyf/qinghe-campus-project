@@ -83,8 +83,8 @@ class LLMClient:
         system = messages[0]["content"] if messages else ""
         text = messages[-1]["content"]
         if "解释生成器" in system:
-            m = re.search(r"依据: (.+)$", text)
-            return f"因为你关注{m.group(1) if m else '相关内容'}，所以为你推荐。"
+            m = re.search(r"依据: (.+)$", text, re.S)
+            return m.group(1) if m else "按推荐分排序"
         return json.dumps(offline_result(text), ensure_ascii=False)
 
     # ---------- 业务方法 ----------
@@ -153,11 +153,11 @@ class LLMClient:
         """一次请求为整页 Top-K 生成解释, 返回与 items 等长的理由列表。
 
         原实现每件物品各调一次 explain, 真实后端下每页产生 k 次 HTTP 调用;
-        这里合并为单次请求(mock 走规则, 不产生调用)。解析失败时逐条回退。
+        这里合并为单次请求(mock 走规则, 不产生调用)。解析失败时保留已核验的依据。
         """
-        if self.backend == "mock":
-            return [self._mock_explain(user_id, it["title"], it["reason"])
-                    for it in items]
+        original = [it["reason"] for it in items]
+        if not items or self.backend == "mock":
+            return original
         payload = [{"title": it["title"], "basis": it["reason"]} for it in items]
         raw = self.chat([
             {"role": "system", "content": "你是推荐系统解释生成器。输入是推荐列表的 JSON 数组, "
@@ -166,13 +166,10 @@ class LLMClient:
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ], max_tokens=512)
         try:
-            arr = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
-            if isinstance(arr, list) and len(arr) == len(items):
-                return [str(x).strip().strip('"') for x in arr]
-        except (ValueError, json.JSONDecodeError):
+            arr = json.loads(raw)
+            if (isinstance(arr, list) and len(arr) == len(items) and
+                    all(isinstance(x, str) and x.strip() for x in arr)):
+                return [x.strip() for x in arr]
+        except (ValueError, RecursionError):
             pass
-        return [self.explain(user_id, it["title"], it["reason"]) for it in items]
-
-    def _mock_explain(self, user_id, item_title, reason):
-        """离线规则替身: 把依据(basis)套成一句面向用户的完整理由。"""
-        return f"因为{reason}，所以为你推荐。"
+        return original

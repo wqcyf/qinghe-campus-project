@@ -4,6 +4,7 @@
 页面: 登录 / 发布 / 推荐流 / 审核反馈
 """
 from contextlib import asynccontextmanager
+import math
 import os
 import sys
 import time
@@ -12,7 +13,7 @@ from threading import RLock
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ml"))
@@ -47,6 +48,7 @@ ENGINE = {"rec": None, "llm": llm_client.LLMClient(),
           "cache": OrderedDict(), "audit": [], "perf": [],
           "score": None, "boost": None, "version": 0}
 
+OPTIMIZED = os.getenv("REC_OPTIMIZED", "1") != "0"
 PERF_MAX = 5000
 CACHE_MAX = 512          # LRU 容量上限, 防止缓存无限增长
 RECENCY_BOOST = 20.0     # 新发布内容进入推荐池时的曝光加成
@@ -73,9 +75,10 @@ def _perf(kind, t0, **phases):
     """记录单次推荐请求的耗时分解(仅保留最近 PERF_MAX 条)。"""
     rec = {"kind": kind, "total_ms": round((time.perf_counter() - t0) * 1000, 3)}
     rec.update({k: round(v * 1000, 3) for k, v in phases.items()})
-    ENGINE["perf"].append(rec)
-    if len(ENGINE["perf"]) > PERF_MAX:
-        del ENGINE["perf"][: PERF_MAX // 2]
+    with LOCK:
+        ENGINE["perf"].append(rec)
+        if len(ENGINE["perf"]) > PERF_MAX:
+            del ENGINE["perf"][:-PERF_MAX]
 
 
 def _warm():
@@ -158,13 +161,14 @@ def recommend(user_id: str, k: int = 10, algorithm: str = "itemknn"):
         cached = _cache_get(ck)
         boost = ENGINE["boost"]
     if cached is not None:
+        response = Response(cached, media_type="application/json", headers={"X-Cache": "HIT"})
         _perf("hit", t0)
-        return JSONResponse(cached)
+        return response
     t1 = time.perf_counter()
     model = ENGINE["models"][algorithm]
     popularity = ENGINE["rec"].pop_
     use_popular = algorithm == "itemknn" and not R[i].any()
-    relevance = ENGINE["scores"][algorithm][i]
+    relevance = ENGINE["scores"][algorithm][i] if OPTIMIZED else model.score(R)[i]
     scores, cand = feed.rank(i, user_id, R, DATA["items"], relevance, popularity, boost,
                              use_popular, k)
     t2 = time.perf_counter()
@@ -172,15 +176,21 @@ def recommend(user_id: str, k: int = 10, algorithm: str = "itemknn"):
                             popularity, use_popular)
     t3 = time.perf_counter()
     if recs:
-        reasons = ENGINE["llm"].explain_batch(user_id, recs)
+        client = ENGINE["llm"]
+        if OPTIMIZED:
+            reasons = client.explain_batch(user_id, recs)
+        else:
+            reasons = [client.explain(user_id, r["title"], r["reason"]) for r in recs]
         for row, reason in zip(recs, reasons):
             row["reason"] = reason
     t4 = time.perf_counter()
+    response = JSONResponse(recs, headers={"X-Cache": "MISS"})
     with LOCK:
         if ck[-1] == ENGINE["version"]:
-            _cache_put(ck, recs)
-    _perf("miss", t0, score_ms=t2 - t1, build_ms=t3 - t2, explain_ms=t4 - t3)
-    return JSONResponse(recs)
+            _cache_put(ck, response.body)
+    _perf("miss", t0, score_ms=t2 - t1, build_ms=t3 - t2, explain_ms=t4 - t3,
+          encode_ms=time.perf_counter() - t4)
+    return response
 
 
 @app.get("/api/audit")
@@ -200,13 +210,16 @@ def _pct(xs, p):
     if not xs:
         return None
     xs = sorted(xs)
-    return round(xs[min(len(xs) - 1, int(len(xs) * p / 100))], 3)
+    return round(xs[max(0, math.ceil(len(xs) * p / 100) - 1)], 3)
 
 
 @app.get("/api/perf")
-def perf():
+def perf(limit: int | None = None):
     """推荐接口的 P50/P95/P99 耗时分解与缓存命中率。"""
-    recs = ENGINE["perf"]
+    if limit is not None and not 1 <= limit <= PERF_MAX:
+        raise HTTPException(400, f"统计窗口应在 1 到 {PERF_MAX} 之间")
+    with LOCK:
+        recs = ENGINE["perf"][-limit:] if limit else ENGINE["perf"].copy()
     hits = [r for r in recs if r["kind"] == "hit"]
     miss = [r for r in recs if r["kind"] == "miss"]
     return {
@@ -218,6 +231,7 @@ def perf():
         "miss_total_p95_ms": _pct([r["total_ms"] for r in miss], 95),
         "miss_score_p95_ms": _pct([r.get("score_ms") for r in miss], 95),
         "miss_explain_p95_ms": _pct([r.get("explain_ms") for r in miss], 95),
+        "miss_encode_p95_ms": _pct([r["encode_ms"] for r in miss], 95),
         "miss_build_p95_ms": _pct([r.get("build_ms") for r in miss], 95),
         "llm_calls": ENGINE["llm"].calls,
     }
@@ -225,7 +239,8 @@ def perf():
 
 @app.get("/api/stats")
 def stats():
-    return {"algorithms": ["itemknn", "socialmf"], "users": N_U, "items": len(DATA["items"]), "interactions": len(DATA["inter"]),
+    return {"algorithms": ["itemknn", "socialmf"], "optimized": OPTIMIZED,
+            "users": N_U, "items": len(DATA["items"]), "interactions": len(DATA["inter"]),
             "llm_backend": ENGINE["llm"].backend, "llm_model": ENGINE["llm"].model,
             "warm_sec": ENGINE.get("warm_sec"), "cache_size": len(ENGINE["cache"]),
             "llm_calls": ENGINE["llm"].calls}
