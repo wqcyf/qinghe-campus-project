@@ -6,3 +6,6 @@ __pycache__/
 .idea/
 .vscode/
 *.tmp
+
+# 本机录屏用的离线页面，可从实验日志随时重建
+/reports/演示图表.html

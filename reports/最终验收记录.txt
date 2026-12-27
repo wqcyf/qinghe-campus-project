@@ -1,0 +1,94 @@
+青禾校园  最终验收记录
+
+项目仓库  https://github.com/wqcyf/ai/tree/dev
+复现命令  python scripts/acceptance.py --quick
+
+抽查一  K-Means 共 35 组，选择 2 簇，平均轮廓系数 0.143347。
+抽查二  审核样本 200 条，触发词覆盖从 64/96 到 96/96，准确率均为 82.50%。
+结果文件  kmeans_search.json、moderation_comparison.json、moderation_cases.json
+
+部分提交记录
+czb-Vey    9be9ebd  修正社交正则更新方向
+wqcyf      4ff8044  完成七个簇数与五个种子的网格搜索
+wqcyf      18cbc26  补充审核重试与离线降级
+czb-Vey    67fceda  评分与推荐证据共用截断后的相似度矩阵
+czb-Vey    fd84438  分类实验按原文分组划分
+wqcyf      5a0f211  完成四页联调、算法切换和原文高亮
+
+完整验收  python scripts/acceptance.py
+本机结果  51 项 Python 测试、2 项前端证据测试和两种窗口尺寸的网页流程均通过。
+
+一、验收依据与范围
+
+按原始 Word 任务书第三至第七部分核对。应用与实验运行在本机离线 mock 环境，代码验收以 975b82d 为基础，该版本包含第五批补充的两种浏览器窗口和全量评分测试。复跑脚本提交为 e3f33e5，演示图表生成器提交为 559a2d6。后续报告与讲稿在 dev 交付。下列结论是本机验收结果，不代替教师评分。
+
+复现时使用完整 Git 历史，在仓库根目录执行。保留 .git 并使用 dev 分支。验收脚本在临时目录克隆当前提交，不读取未提交的改动，不更改工作区已有数据或报告。
+
+二、五项必做
+
+1. 参数搜索与收敛曲线  通过。
+
+scripts/exp_logreg_search.py 按种子 7 对原文分组，复跑 75 组、17500 轮损失和 149 条测试预测，逐项核对 reports/logreg_grouped.json。测试 Macro-F1 为 0.8878。scripts/exp_kmeans.py 以 0、7、21、42、100 为种子核对 35 组，结果见 reports/kmeans_search.json。两项均重新生成曲线。图像验收检查文件生成及图表所用的原始逐轮数值，不要求不同系统绘图的字节完全相同。选参理由见综合报告第三节。
+
+2. 推荐算法与冷启动  通过。
+
+scripts/exp_socialmf.py 的配置、留出、逐组命中和五次划分结果与 reports/socialmf_recheck.json 一致。种子 42、社交系数 0.6，原方向 40 轮命中 2 次，修正方向 40 轮命中 6 次，修正后 60 轮命中 9 次。分母均为 200。对照同一训练轮数时才能判断更新方向的影响。网页可从 ItemKNN 切换到 SocialMF。
+
+3. 结构化审核、重试和降级  通过。
+
+scripts/exp_moderation.py 重算同一批 200 条，汇总与逐条样本分别核对 reports/moderation_comparison.json 和 reports/moderation_samples.jsonl。9 个模拟发布场景与 reports/moderation_cases.json 一致。审核改造前后，违规预测的原文回溯均为 96/96。变化的是完整触发词覆盖。主动使用 mock 与模型失败后转入 mock 要分别说明。
+
+4. 缓存、批量解释与性能  通过。
+
+scripts/compare_recommend_perf.py --from-logs 配对核查两份记录，并由 scripts/acceptance.py 从 trace 重新排序，取第 950 个端到端耗时。结果分别为 0.342 和 0.304 毫秒，对应 reports/perf_control.json 与 reports/perf_optimized.json。各阶段结果见 reports/perf_comparison.md。
+
+另起两个独立服务进行在线路由实测，模型后端仍为本机 mock。种子 42，每次取 10 条。两组各预热 200 次再测 1000 次，分别命中 811 次，未命中 189 次。新一轮与存档逐次核对用户和命中状态，候选摘要、完整响应摘要及调用次数均一致。报告保留原始两组测量，不用新耗时替换旧值。不同负载下计时允许波动。
+
+5. 推荐理由与证据展示  通过。
+
+tests/test_recommend_evidence.py 重算 320 行、60 列的 ItemKNN 分数，逐条核对 3079 条推荐及 6122 条依据。tests/test_feed.py 验证全部用户的 SocialMF 排序、分量、内积和好友阅读数。tests/audit_view.mjs 核对表情、重复内容、无效范围。tests/web_flow.cjs 核对原文高亮、JSON 字段、正常发帖、广告拦截、账号切换和列表刷新。
+
+三、评分表核对
+
+需求与系统设计  10 分。模块图、六张表、接口请求与响应、异常状态见 docs/系统设计与接口.md 和 docs/data_spec.md。
+数据与特征工程  15 分。六张表按种子 20260101 重建后逐字节一致。原文分组、标注来源和噪声统计见 reports/data_audit.json。
+算法与超参数实验  25 分。原始版本与当前版本分开，完整日志和曲线见综合报告第三、四节和复现索引。
+大模型与可解释性  15 分。已核对 JSON 校验、证据位置、重试与降级。只验证离线判定和模拟异常，未宣称实测在线模型精度。
+系统性能与完成度  15 分。压测窗口一致。桌面和窄屏浏览器均完成四页操作、错误提示和记录隔离。
+报告与答辩  20 分。综合报告已列分工、版本差异、修正依据和复现索引。贡献占比未定。录屏按一人讲解两人工作准备，尚未录制。未预估得分。
+
+四、硬约束与交付状态
+
+1. 以第四批合并点 c38993c 为固定检查终点，排除最初导入与合并，wqcyf 44 次，czb-Vey 15 次，合计 59 次。按提交日期顺序统计连续作者段，依次为 3、8、25、7、16 次。能确认两人参与、合计超过 40 次且有多次交接。并非每次都换人，不能将 59 次表述为 59 次作者切换，若按切换次数计则只有 4 次。
+
+git shortlog -sn --no-merges 50aef73..c38993c
+git log --reverse --date-order --no-merges --format="%an" 50aef73..c38993c | uniq -c
+git log --graph --oneline --decorate dev
+
+2. 报告列出脚本、随机种子与输出。全量验收以当前提交的临时副本运行，不依赖旧工作区。原课程基线通过 scripts/verify_snapshots.py 在三个历史版本中分别执行。直接运行当前 ml/train.py --all 会使用现在的代码和原入口划分，不能代替分组搜索与原始代码对照。
+
+3. 注释及实现不一致之处见综合报告附录一。修复依据包括数值梯度、单簇反例、邻居贡献、证据原文和发布前后状态。
+
+4. 项目沿用课程给定工程与合成数据。核心模块的讲解要点见录屏操作步骤。口头讲解能力需由组员自己掌握，自动测试无法代替。
+
+5. 原版任务书另列报告 PDF、3 至 5 分钟视频和答辩 PPT。按本组收到的免答辩安排，本批准备仓库、纯文本报告、讲稿和录屏步骤。尚未确认的贡献比例应由两人共同确定。若仍需交报告 PDF，将纯文本分工表补齐并插入对应图片后再导出。未制作答辩 PPT，未录制或提交视频。未将选做内容计入必做结论或申报加分。
+
+五、操作记录与复现命令
+
+安装实验依赖后在项目根目录依次执行。完整验收包含程序测试和日志复算。命令使用当前虚拟环境。
+
+python -m pip check
+python scripts/acceptance.py --quick
+python scripts/acceptance.py
+node --test tests/audit_view.mjs
+
+可选浏览器复验使用本机 Chrome 和 Node.js，另行安装 playwright-core。测试自动创建全新服务和浏览器，不依赖用户正在演示的服务。
+
+npm install --prefix /tmp/campus-web --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+NODE_PATH=/tmp/campus-web/node_modules node --test tests/web_flow.cjs
+
+重新计时需要两个空闲端口，在三个已激活虚拟环境的终端中各执行一行。先等两个服务都启动，期间不要用浏览器访问。第三行将新结果写入独立目录，结束后分别在前两个终端按 Control 和 C 停止。
+
+LLM_BACKEND=mock REC_OPTIMIZED=0 python -m uvicorn app.main:app --port 8001
+LLM_BACKEND=mock REC_OPTIMIZED=1 python -m uvicorn app.main:app --port 8000
+python scripts/compare_recommend_perf.py --out-dir /tmp/qinghe-perf-recheck
