@@ -1,12 +1,12 @@
 # 青禾校园
 
-面向校园社群的大模型推荐与内容审核平台设计与优化。课程工程使用合成数据，可在无 GPU 的电脑上离线演示。复现实验需要完整 Git 历史，请保留 .git 目录。
+面向校园社群的大模型推荐与内容审核平台设计与优化。项目使用课程脚本生成的合成数据，支持离线运行。复现实验需要完整 Git 历史，请保留 `.git` 目录。
 
 [系统设计与接口](docs/系统设计与接口.md) 及 [数据说明](docs/data_spec.md)
 
 ## 启动应用
 
-首次使用时，在项目根目录执行以下命令。示例使用 macOS 终端和 Python 3.14，安装依赖后演示无需访问外网。
+在项目根目录创建虚拟环境。以下命令适用于 macOS 和 Linux，安装依赖后可以离线运行。
 
 ```bash
 python3 -m venv .venv
@@ -15,17 +15,16 @@ python -m pip install -r requirements-experiments.txt
 LLM_BACKEND=mock REC_OPTIMIZED=1 python app/main.py
 ```
 
-只运行应用时也可用 requirements.txt 安装服务依赖。打开 [本机应用](http://127.0.0.1:8000/)，在终端按 Ctrl+C 停止服务。Windows 也可在项目根目录用下面的命令启动默认的离线服务。
+Windows 命令提示符可使用以下命令，示例使用 Python 3.12。
 
 ```bat
 py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-.venv\Scripts\python.exe app\main.py
+.venv\Scripts\activate.bat
+python -m pip install -r requirements-experiments.txt
+python app\main.py
 ```
 
-1. 用 u0100 查看未读推荐，展开推荐依据并在 ItemKNN、SocialMF 之间切换。先测试无历史的 u0320 和全部已读的 u0001。
-2. 切回 u0100，在发布页分别点击自习邀请和广告引流示例，每次点击审核并发布。到审核记录核对高亮原文与 JSON。
-3. 切换到 u0101，在推荐流查看刚才通过的自习邀请。该账号的审核记录仍为空。
+只运行应用时可使用 `requirements.txt` 安装服务依赖。启动后访问 [本机应用](http://127.0.0.1:8000/)，在终端按 Ctrl+C 停止服务。
 
 账号仅供演示，没有密码验证。原始内容按编号配有网页示例文案，原题与来源可在推荐依据中核对。新帖和审核记录保存在内存中，服务重启后清空。请勿输入真实个人资料。
 
@@ -37,6 +36,8 @@ python scripts/acceptance.py
 ```
 
 第一行抽查分群和审核。第二行在临时副本重建数据、运行历史版本与现有训练入口、执行 Python 测试、重跑参数实验、核对日志并复算存档 P95。使用本地当前提交，不包含未提交修改。浏览器验证和实时压测另行运行，详见[接口与测试说明](docs/系统设计与接口.md)。
+
+使用 Node.js 运行 `node --test tests/audit_view.mjs` 核对高亮位置。四页联调测试还需要 Chrome 和 `playwright-core`，运行 `node --test tests/web_flow.cjs`。可用 `CHROME_PATH` 指定浏览器，测试会单独启动本地服务。
 
 | 实验 | 代码 | 结果 |
 |---|---|---|
