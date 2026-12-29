@@ -30,7 +30,7 @@ class ItemKNN:
         np.fill_diagonal(self.S_, 0.0)
         self.pop_ = R.sum(axis=0)  # 热门计数, 供无历史用户的兜底依据
         # Top-K 截断在 fit 阶段完成并固化到 self.S_: 评分(score)与推荐证据
-        # (app/main.py)共用同一份截断后的矩阵, "展示的相似度"即"实际贡献",
+        # (app/feed.py)共用同一份截断后的矩阵, "展示的相似度"即"实际贡献",
         # 修复此前证据引用未截断相似度、来源未参与评分的问题。
         if self.topk < self.S_.shape[0]:
             for j in range(self.S_.shape[0]):
@@ -45,7 +45,7 @@ class ItemKNN:
 
 
 class MF:
-    """矩阵分解: min ||R - P Q^T||^2 + lam * (||P||^2 + ||Q||^2)。"""
+    """仅在 R[i,j] > 0 的位置逐条拟合平方误差，并对该次涉及的两个向量施加 L2 惩罚。"""
 
     def __init__(self, k=16, epochs=60, lr=0.01, lam=0.05, seed=42):
         self.k, self.epochs, self.lr, self.lam, self.seed = k, epochs, lr, lam, seed
@@ -71,9 +71,9 @@ class MF:
 class SocialMF:
     """社交正则矩阵分解(SocialMF, 课内社交推荐算法)。
 
-    目标: min ||R - P Q^T||^2 + lam*(||P||^2+||Q||^2)
-           + alpha * sum_ij W_ij * ||P_i - P_j||^2
-    其中 W 为社交关系矩阵, alpha 控制社交正则强度。
+    与 MF 相同，只用已观测的正交互更新用户和物品向量。每轮对每位用户
+    额外做一次社交更新。对称权重矩阵 W 中每条无向边只计一次，社交项为
+    (alpha / 2) * sum_{i<j} W_ij * ||P_i - P_j||²。
     """
 
     def __init__(self, k=16, epochs=60, lr=0.01, lam=0.05, alpha=0.6, seed=42):
@@ -95,9 +95,8 @@ class SocialMF:
                     self.P_[i] += self.lr * (err * self.Q_[j] - self.lam * self.P_[i])
                     self.Q_[j] += self.lr * (err * self.P_[i] - self.lam * self.Q_[j])
                 # 社交正则: 让关系紧密的用户向量彼此靠近。
-                # 目标含 alpha * sum_ij W_ij ||P_i - P_j||^2, 对 P_i 的梯度为
-                # 2*alpha*(D_i*P_i - W_i·P) = 2*alpha*diff, 梯度下降应做减法;
-                # 原实现是加法(梯度上升), 会把好友向量推远, 与注释相反。
+                # 对当前 P_i 的梯度是 alpha * sum_j W_ij * (P_i - P_j)。
+                # 依次更新用户，减去梯度时使用好友向量的当前值。
                 if D[i] > 0:
                     diff = (W[i][:, None] * (self.P_[i] - self.P_)).sum(axis=0)
                     self.P_[i] -= self.lr * self.alpha * diff

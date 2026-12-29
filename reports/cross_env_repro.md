@@ -12,18 +12,14 @@ macOS(ARM64, Python 3.14.7, NumPy 2.5.5)上完成的 K-Means 35 组实验
 | 选参结论 | 均为 k=2(平均轮廓系数最高且标准差最小) |
 | 收敛图与选参图 | 逐点一致 |
 
-## 为什么 K-Means 能逐位一致, 而 logreg/MF 不能
+## 适用范围
 
-- `ml/cluster.py` 的 K-Means 与轮廓系数全程使用 **float64** 运算,
-  浮点运算顺序与结果不依赖 BLAS/SIMD 实现, 因此跨平台逐位可复现;
-- 分类与矩阵分解(logreg 的 `X @ w`、MF 的逐样本 SGD、KNN 的距离求和)
-  使用 **float32**, 矩阵乘与归约顺序随 BLAS/CPU 实现变化, 微小差异在
-  大学习率或长时间迭代下被放大(见第 2.2 节任务书基线差异分析)。
+逐位一致只说明本次核对的 35 组结果相同。不同处理器和数值库可能采用不同的运算顺序，
+现有对照不能证明其他环境下必然逐位相同，也不足以认定其他模型的差异由某一种浮点精度引起。
 
-## 对报告的结论
+当前实现中，逻辑回归通过 NumPy 的 zeros 初始化权重，矩阵分解通过随机数生成器的 normal 初始化隐向量，
+这些默认初始化均为 float64。记录运行环境时应写明实际安装的版本。依赖文件给出允许范围，未精确锁定版本。
 
-1. 报告中的所有聚类数字可跨环境严格复现;
-2. float32 路径的数字应在报告中固定运行环境并注明版本
-   (requirements.txt 已锁定依赖版本范围, 实测环境见各实验脚本 config);
-3. 答辩/演示前用 `python scripts/verify_snapshots.py` 与
-   `python -m tests.test_*` 全套件核验, 保证仓库内数字与代码一致。
+运行 `python scripts/exp_kmeans.py --no-plot --out /tmp/campus-kmeans` 后，
+按簇数和种子逐行对比输出的 kmeans_search.json 与仓库日志。
+使用 `python -m unittest discover -s tests -v` 运行自动化测试。

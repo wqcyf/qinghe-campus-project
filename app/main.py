@@ -3,20 +3,23 @@
 启动: python app/main.py  ->  http://127.0.0.1:8000
 页面: 登录 / 发布 / 推荐流 / 审核反馈
 """
-import json
+from contextlib import asynccontextmanager
+import math
 import os
 import sys
 import time
 from collections import OrderedDict
+from threading import RLock
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "ml"))
 sys.path.insert(0, os.path.dirname(__file__))
 
+import feed
 import data as D  # noqa: E402
 import llm_client  # noqa: E402
 import recommend as RC  # noqa: E402
@@ -24,17 +27,28 @@ import recommend as RC  # noqa: E402
 BASE = os.path.join(os.path.dirname(__file__), "..")
 DATA = D.load_all(os.path.join(BASE, "data"))
 N_U, N_I = len(DATA["users"]), len(DATA["items"])
+USERS = {u["user_id"]: i for i, u in enumerate(DATA["users"])}
+LOCK = RLock()
+POST_LIMIT = 500
 R = D.build_matrix(DATA["inter"], N_U, N_I)
 W = np.zeros((N_U, N_U), dtype=np.float32)
 for a, b, w in D.social_edges(DATA["social"], N_U):
     W[a, b] = W[b, a] = w
 
-app = FastAPI(title="Campus Rec & Moderation")
+
+@asynccontextmanager
+async def lifespan(app):
+    _warm()
+    yield
+
+
+app = FastAPI(title="Campus Rec & Moderation", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=os.path.join(BASE, "app", "static")), name="static")
 ENGINE = {"rec": None, "llm": llm_client.LLMClient(),
           "cache": OrderedDict(), "audit": [], "perf": [],
-          "score": None, "boost": None}
+          "score": None, "boost": None, "version": 0}
 
+OPTIMIZED = os.getenv("REC_OPTIMIZED", "1") != "0"
 PERF_MAX = 5000
 CACHE_MAX = 512          # LRU 容量上限, 防止缓存无限增长
 RECENCY_BOOST = 20.0     # 新发布内容进入推荐池时的曝光加成
@@ -61,18 +75,23 @@ def _perf(kind, t0, **phases):
     """记录单次推荐请求的耗时分解(仅保留最近 PERF_MAX 条)。"""
     rec = {"kind": kind, "total_ms": round((time.perf_counter() - t0) * 1000, 3)}
     rec.update({k: round(v * 1000, 3) for k, v in phases.items()})
-    ENGINE["perf"].append(rec)
-    if len(ENGINE["perf"]) > PERF_MAX:
-        del ENGINE["perf"][: PERF_MAX // 2]
+    with LOCK:
+        ENGINE["perf"].append(rec)
+        if len(ENGINE["perf"]) > PERF_MAX:
+            del ENGINE["perf"][:-PERF_MAX]
 
 
-@app.on_event("startup")
 def _warm():
     t0 = time.time()
     ENGINE["rec"] = RC.ItemKNN(topk=30).fit(R)
     # 评分矩阵只依赖交互数据, 在启动时算一次, 请求路径不再重复计算
     ENGINE["score"] = ENGINE["rec"].score(R)
-    ENGINE["boost"] = np.zeros(R.shape[1], dtype=np.float32)
+    social = RC.SocialMF(k=16, alpha=0.6, epochs=60, seed=42).fit(R, W)
+    ENGINE["models"] = {"itemknn": ENGINE["rec"], "socialmf": social}
+    ENGINE["scores"] = {"itemknn": ENGINE["score"], "socialmf": social.score(R)}
+    if ENGINE["boost"] is None:
+        ENGINE["boost"] = np.zeros(N_I, dtype=np.float64)
+    ENGINE["cache"].clear()
     ENGINE["warm_sec"] = round(time.time() - t0, 2)
 
 
@@ -82,147 +101,125 @@ def index():
         return f.read()
 
 
+def _user_index(uid):
+    if not isinstance(uid, str) or uid not in USERS:
+        raise HTTPException(404, "找不到该用户，请输入 u0001 到 u0320 之间的编号")
+    return USERS[uid]
+
+
 @app.post("/api/login")
 def login(body: dict):
-    uid = body.get("user_id", "")
-    if uid not in {u["user_id"] for u in DATA["users"]}:
-        raise HTTPException(404, "user not found")
-    return {"user_id": uid, "name": f"用户{uid[1:]}"}
+    uid = body.get("user_id")
+    i = _user_index(uid)
+    return {"user_id": uid, "name": f"用户{uid[1:]}", "dept": DATA["users"][i]["dept"],
+            "history": int(R[i].sum()), "friends": int(np.count_nonzero(W[i]))}
 
 
 @app.post("/api/publish")
 def publish(body: dict):
-    """发布内容: 先过审核, 通过后才进入推荐池。"""
-    text = (body.get("text") or "").strip()
-    if len(text) < 4:
-        raise HTTPException(400, "text too short")
-    res = ENGINE["llm"].moderate(text)
-    ENGINE["audit"].append({"text": text, **res})
-    published = res["label"] == "normal"
-    if published:
-        _pool_add(text, body.get("user_id", ""), res)
-    return {"audit": res, "published": published}
+    """审核和发布分开记录。新帖只有作者，没有点击或收藏。"""
+    uid = body.get("user_id")
+    _user_index(uid)
+    raw = body.get("text")
+    if not isinstance(raw, str) or not 4 <= len(raw.strip()) <= POST_LIMIT:
+        raise HTTPException(400, f"请输入 4 到 {POST_LIMIT} 个字符")
+    text = raw.strip()
+    result = ENGINE["llm"].moderate(text)
+    with LOCK:
+        created = time.strftime("%Y-%m-%d %H:%M:%S")
+        item_id = _pool_add(text, uid, created) if result["label"] == "normal" else None
+        record = {"text": text, "user_id": uid, "item_id": item_id, "created_at": created,
+                  "audit_id": len(ENGINE["audit"]) + 1, **result}
+        ENGINE["audit"].append(record)
+    return {"audit": result, "published": item_id is not None, "item_id": item_id,
+            "audit_id": record["audit_id"], "text": text, "created_at": created}
 
 
-def _pool_add(text, uid, res):
-    """审核通过的内容进入推荐池, 并使全部推荐缓存失效。
-
-    新内容没有任何交互, 协同分恒为 0, 因此给一个曝光加成(随新内容
-    继续发布而衰减), 这是新内容冷启动曝光的最简策略, 见报告 3.1.2/3.2。
-    """
-    global R
+def _pool_add(text, uid, created):
+    # 新内容还没有交互，单独计算曝光分，避免污染训练矩阵或重训已有模型。
     items = DATA["items"]
-    new_id = f"i{len(items) + 1:04d}"
-    items.append({"item_id": new_id,
-                  "title": text[:12] + ("…" if len(text) > 12 else ""),
-                  "category": "校园动态", "owner_id": uid,
-                  "created_ts": time.strftime("%Y-%m-%d %H:%M:%S")})
-    R = np.hstack([R, np.zeros((N_U, 1), dtype=np.float32)])
-    if uid in {u["user_id"] for u in DATA["users"]}:
-        R[int(uid[1:]) - 1, -1] = 1.0  # 发布者自己读过自己发的内容
-    DATA["inter"].append({"user_id": uid, "item_id": new_id,
-                          "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
-                          "hour": time.localtime().tm_hour, "device": "web",
-                          "action": "collect", "dwell_sec": 60, "is_noise": 0})
+    item_id = f"i{len(items) + 1:04d}"
+    items.append({"item_id": item_id, "title": text, "category": "校园动态",
+                  "owner_id": uid, "created_ts": created})
     ENGINE["boost"] = np.append(ENGINE["boost"] * RECENCY_DECAY, RECENCY_BOOST)
-    ENGINE["rec"] = RC.ItemKNN(topk=30).fit(R)
-    ENGINE["score"] = ENGINE["rec"].score(R)
-    ENGINE["cache"].clear()  # 池子变了, 旧推荐全部失效
+    ENGINE["version"] += 1
+    ENGINE["cache"].clear()
+    return item_id
 
 
 @app.get("/api/recommend")
-def recommend(user_id: str, k: int = 10):
-    """给指定用户返回 Top-K 推荐, 并附可核验的理由。"""
+def recommend(user_id: str, k: int = 10, algorithm: str = "itemknn"):
+    """切换模型不改变全局配置，两个算法分别缓存。"""
     t0 = time.perf_counter()
-    if user_id not in {u["user_id"] for u in DATA["users"]}:
-        raise HTTPException(404, "user not found")
-    ck = f"{user_id}:{k}"
-    cached = _cache_get(ck)
+    i = _user_index(user_id)
+    if not 1 <= k <= 50:
+        raise HTTPException(400, "推荐条数应在 1 到 50 之间")
+    if algorithm not in ENGINE["models"]:
+        raise HTTPException(400, "可用算法为 itemknn 和 socialmf")
+    with LOCK:
+        ck = (user_id, k, algorithm, ENGINE["version"])
+        cached = _cache_get(ck)
+        boost = ENGINE["boost"]
     if cached is not None:
+        response = Response(cached, media_type="application/json", headers={"X-Cache": "HIT"})
         _perf("hit", t0)
-        return JSONResponse(cached)
-    i = int(user_id[1:]) - 1
+        return response
     t1 = time.perf_counter()
-    S = ENGINE["score"]
-    scores = S[i] + ENGINE["boost"]
-    no_history = R[i].sum() == 0
-    if no_history:
-        # 无历史用户: 协同分全为 0, 排序会退化为任意序; 改为热门+曝光兜底,
-        # 依据是真实热门计数, 不写"兴趣相近"
-        pop = ENGINE["rec"].pop_
-        scores = pop + ENGINE["boost"] * pop.max()
-        cand = [int(j) for j in np.argsort(scores)[::-1]][:k]
-    else:
-        # 新内容曝光加成与协同分叠加, 之后过滤已读、取 Top-K
-        cand = [j for j in np.argsort(scores)[::-1] if R[i, j] == 0][:k]
+    model = ENGINE["models"][algorithm]
+    popularity = ENGINE["rec"].pop_
+    use_popular = algorithm == "itemknn" and not R[i].any()
+    relevance = ENGINE["scores"][algorithm][i] if OPTIMIZED else model.score(R)[i]
+    scores, cand = feed.rank(i, user_id, R, DATA["items"], relevance, popularity, boost,
+                             use_popular, k)
     t2 = time.perf_counter()
-    items = {it["item_id"]: it for it in DATA["items"]}
-    read_idx = np.where(R[i] > 0)[0]
-    Sim = ENGINE["rec"].S_  # 截断后的相似度矩阵, 评分与证据共用(见 ItemKNN.fit)
-    recs = []
-    for j in cand:
-        it = items[f"i{j + 1:04d}"]
-        boosted = float(ENGINE["boost"][j]) > 0
-        if boosted:
-            # 曝光加成项: 理由与依据指向"新发布"这一可查事实
-            recs.append({"item_id": it["item_id"], "title": it["title"],
-                         "category": it["category"],
-                         "score": round(float(S[i, j]) + float(ENGINE["boost"][j]), 4),
-                         "reason": "刚发布的新内容, 正在优先曝光",
-                         "evidence": []})
-            continue
-        if no_history:
-            # 热门兜底: 依据 = 该内容的真实浏览计数
-            recs.append({"item_id": it["item_id"], "title": it["title"],
-                         "category": it["category"],
-                         "score": round(float(pop[j]), 1),
-                         "reason": f"当前社区热门, 已有 {int(pop[j])} 次浏览",
-                         "evidence": [{"type": "popularity", "count": int(pop[j])}]})
-            continue
-        # 协同过滤依据: 找对该候选贡献最大的已读物品(与评分公式 R@S 完全一致)
-        contribs = sorted(((k, float(Sim[k, j])) for k in read_idx if Sim[k, j] > 0),
-                          key=lambda t: -t[1])[:2]
-        if contribs:
-            src_items = [items[f"i{k + 1:04d}"] for k, _ in contribs]
-            basis = ("你读过《" + "》《".join(s["title"] for s in src_items) +
-                     "》,与本条相似")
-            evidence = [{"item_id": s["item_id"], "title": s["title"],
-                         "similarity": round(sim, 4)} for s, (_, sim) in
-                        zip(src_items, contribs)]
-        else:
-            # 协同分有值但无单条贡献(理论上不该出现): 不给理由, 不假装依据
-            basis = "综合你的阅读记录推荐"
-            evidence = []
-        recs.append({"item_id": it["item_id"], "title": it["title"],
-                     "category": it["category"],
-                     "score": round(float(S[i, j]), 4),
-                     "reason": basis, "evidence": evidence})
-    # 整页解释一次生成(真实后端 k 次调用 -> 1 次)
-    reasons = ENGINE["llm"].explain_batch(user_id, recs)
-    for r, reason in zip(recs, reasons):
-        r["reason"] = reason
+    recs = feed.build_items(i, algorithm, cand, scores, R, DATA["items"], model, W,
+                            popularity, use_popular)
     t3 = time.perf_counter()
-    _cache_put(ck, recs)
-    _perf("miss", t0, score_ms=t2 - t1, explain_ms=t3 - t2, build_ms=time.perf_counter() - t3)
-    return JSONResponse(recs)
+    if recs:
+        client = ENGINE["llm"]
+        if OPTIMIZED:
+            reasons = client.explain_batch(user_id, recs)
+        else:
+            reasons = [client.explain(user_id, r["title"], r["reason"]) for r in recs]
+        for row, reason in zip(recs, reasons):
+            row["reason"] = reason
+    t4 = time.perf_counter()
+    response = JSONResponse(recs, headers={"X-Cache": "MISS"})
+    with LOCK:
+        if ck[-1] == ENGINE["version"]:
+            _cache_put(ck, response.body)
+    _perf("miss", t0, score_ms=t2 - t1, build_ms=t3 - t2, explain_ms=t4 - t3,
+          encode_ms=time.perf_counter() - t4)
+    return response
 
 
 @app.get("/api/audit")
-def audit(limit: int = 20):
-    return ENGINE["audit"][-limit:]
+def audit(limit: int = 20, user_id: str | None = None):
+    if not 1 <= limit <= 100:
+        raise HTTPException(400, "记录条数应在 1 到 100 之间")
+    if user_id is not None:
+        _user_index(user_id)
+    with LOCK:
+        records = ENGINE["audit"]
+        if user_id is not None:
+            records = [r for r in records if r["user_id"] == user_id]
+        return records[-limit:]
 
 
 def _pct(xs, p):
     if not xs:
         return None
     xs = sorted(xs)
-    return round(xs[min(len(xs) - 1, int(len(xs) * p / 100))], 3)
+    return round(xs[max(0, math.ceil(len(xs) * p / 100) - 1)], 3)
 
 
 @app.get("/api/perf")
-def perf():
+def perf(limit: int | None = None):
     """推荐接口的 P50/P95/P99 耗时分解与缓存命中率。"""
-    recs = ENGINE["perf"]
+    if limit is not None and not 1 <= limit <= PERF_MAX:
+        raise HTTPException(400, f"统计窗口应在 1 到 {PERF_MAX} 之间")
+    with LOCK:
+        recs = ENGINE["perf"][-limit:] if limit else ENGINE["perf"].copy()
     hits = [r for r in recs if r["kind"] == "hit"]
     miss = [r for r in recs if r["kind"] == "miss"]
     return {
@@ -234,6 +231,7 @@ def perf():
         "miss_total_p95_ms": _pct([r["total_ms"] for r in miss], 95),
         "miss_score_p95_ms": _pct([r.get("score_ms") for r in miss], 95),
         "miss_explain_p95_ms": _pct([r.get("explain_ms") for r in miss], 95),
+        "miss_encode_p95_ms": _pct([r["encode_ms"] for r in miss], 95),
         "miss_build_p95_ms": _pct([r.get("build_ms") for r in miss], 95),
         "llm_calls": ENGINE["llm"].calls,
     }
@@ -241,7 +239,8 @@ def perf():
 
 @app.get("/api/stats")
 def stats():
-    return {"users": N_U, "items": len(DATA["items"]), "interactions": len(DATA["inter"]),
+    return {"algorithms": ["itemknn", "socialmf"], "optimized": OPTIMIZED,
+            "users": N_U, "items": len(DATA["items"]), "interactions": len(DATA["inter"]),
             "llm_backend": ENGINE["llm"].backend, "llm_model": ENGINE["llm"].model,
             "warm_sec": ENGINE.get("warm_sec"), "cache_size": len(ENGINE["cache"]),
             "llm_calls": ENGINE["llm"].calls}

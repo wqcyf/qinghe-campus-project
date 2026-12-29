@@ -1,95 +1,61 @@
-# 校园社群大模型推荐与内容审核平台（课程综合项目基线代码）
+# 青禾校园
 
-本代码包是《人工智能》课程综合项目的**起点工程**：可以离线跑通，但故意留了若干与注释不一致的实现，
-需要两人一组在两周内完成功能完善、算法超参数实验与大模型模块改造，并据此撰写实验报告。
+面向校园社群的大模型推荐与内容审核平台设计与优化。课程工程使用合成数据，可在无 GPU 的电脑上离线演示。复现实验需要完整 Git 历史，请保留 .git 目录。
 
-## 1. 环境
+[系统设计与接口](docs/系统设计与接口.md) 及 [数据说明](docs/data_spec.md)
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt      # 仅 numpy / fastapi / uvicorn
-```
+## 启动应用
 
-大模型后端默认 `mock`（纯离线规则实现），无 GPU、无网络也能跑通全部流程。
-接入国内开源大模型时改环境变量即可，代码无需改动：
+首次使用时，在项目根目录执行以下命令。示例使用 macOS 终端和 Python 3.14，安装依赖后演示无需访问外网。
 
 ```bash
-# 本地 vLLM 部署 Qwen2.5-7B-Instruct
-export LLM_BACKEND=local LLM_BASE_URL=http://127.0.0.1:8000/v1 LLM_MODEL=Qwen2.5-7B-Instruct
-
-# 本地 Ollama
-export LLM_BACKEND=ollama LLM_MODEL=qwen2.5:7b
-
-# 阿里云百炼（Qwen 系列，OpenAI 兼容模式）
-export LLM_BACKEND=dashscope LLM_API_KEY=sk-xxx
-
-# DeepSeek（开源权重 + 官方 API）
-export LLM_BACKEND=deepseek LLM_API_KEY=sk-xxx
-
-# 智谱 GLM 系列
-export LLM_BACKEND=zhipu LLM_API_KEY=sk-xxx
-```
-
-## 2. 一键复现
-
-```bash
-python scripts/gen_data.py                 # 生成 D1/D2/D3 数据集到 data/
-python ml/train.py --all                   # 跑全部基线, 结果写入 reports/
-python app/main.py                         # 打开 http://127.0.0.1:8000
-```
-
-### K-Means 用户分群实验
-
-在项目根目录激活虚拟环境，使用仓库内的数据运行以下命令。
-
-```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements-experiments.txt
-python scripts/exp_kmeans.py
-python -m unittest discover -s tests -v
+LLM_BACKEND=mock REC_OPTIMIZED=1 python app/main.py
 ```
 
-实验对 2 至 8 个簇分别用 0、7、21、42、100 初始化，共 35 组。每轮更新质心后记录簇内平方和。按五次运行的平均轮廓系数选簇数，固定种子 42 与原工程对照。
+只运行应用时也可用 requirements.txt 安装服务依赖。打开 [本机应用](http://127.0.0.1:8000/)，在终端按 Ctrl+C 停止服务。Windows 也可在项目根目录用下面的命令启动默认的离线服务。
 
-可在 [搜索结果](reports/kmeans_search.md) 查看每组指标，在 [完整日志](reports/kmeans_search.json) 查看逐轮数值。图表包括 [收敛曲线](reports/figs/kmeans_convergence.png) 和 [选参对比](reports/figs/kmeans_selection.png)。
+```bat
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe app\main.py
+```
 
-用 `python scripts/plot_kmeans.py` 可以直接从日志重绘。只做数值实验时可运行 `python scripts/exp_kmeans.py --no-plot --out /tmp/kmeans-results`，无需安装 Matplotlib。原始六组对照仍由 `python ml/train.py --cluster` 生成。
+1. 用 u0100 查看未读推荐，展开推荐依据并在 ItemKNN、SocialMF 之间切换。先测试无历史的 u0320 和全部已读的 u0001。
+2. 切回 u0100，在发布页分别点击自习邀请和广告引流示例，每次点击审核并发布。到审核记录核对高亮原文与 JSON。
+3. 切换到 u0101，在推荐流查看刚才通过的自习邀请。该账号的审核记录仍为空。
 
-### 内容审核对比与异常验证
+账号仅供演示，没有密码验证。原始内容按编号配有网页示例文案，原题与来源可在推荐依据中核对。新帖和审核记录保存在内存中，服务重启后清空。请勿输入真实个人资料。
 
-在包含提交 `d182a52` 的 Git 仓库中运行。两个脚本都不调用外部模型服务。日志中的 baseline_commit 保留原始实验编号。复现脚本按 Git 文件对象读取当时的客户端和样本文本，文件内容与当前对照版本相同。
+## 实验复现
 
 ```bash
-python scripts/exp_moderation.py
-python scripts/check_moderation.py
-LLM_BACKEND=mock python ml/train.py --llm
-python -m unittest discover -s tests -v
+python scripts/acceptance.py --quick
+python scripts/acceptance.py
 ```
 
-对比脚本从 Git 读取改造前的客户端，在相同的前 200 条消息上运行两版离线规则。原文回溯率和触发词覆盖率分别计算。可搜索样本 `t0587` 查看旧版截断与新版完整证据的差别。
+第一行抽查分群和审核。第二行在临时副本重建数据、运行历史版本与现有训练入口、执行 Python 测试、重跑参数实验、核对日志并复算存档 P95。使用本地当前提交，不包含未提交修改。浏览器验证和实时压测另行运行，详见[接口与测试说明](docs/系统设计与接口.md)。
 
-异常验证脚本在独立进程中调用发布及审核记录路由，模拟返回值和超时。脚本验证广告被拦截、正常内容入池以及重试次数和实际后端。直接选择 mock 时，审核记录中的 fallback 为 false。
+| 实验 | 代码 | 结果 |
+|---|---|---|
+| 数据与历史版本 | [数据核验](scripts/analyze_data.py)、[历史复查](scripts/verify_snapshots.py) | [数据画像](reports/data_audit.md)、[快照对照](reports/snapshot_check.json) |
+| 逻辑回归 75 组 | [按原文分组搜索](scripts/exp_logreg_search.py) | [参数表](reports/logreg_grouped.md)、[逐轮日志](reports/logreg_grouped.json)、[曲线](reports/figs/logreg_grouped.png) |
+| K-Means 35 组 | [基线核对](scripts/check_kmeans.py)、[多种子实验](scripts/exp_kmeans.py) | [指标表](reports/kmeans_search.md)、[逐轮日志](reports/kmeans_search.json)、[曲线](reports/figs/kmeans_convergence.png)、[选参](reports/figs/kmeans_selection.png) |
+| 推荐与冷启动 | [推荐对照](scripts/exp_socialmf.py) | [比较表](reports/socialmf_recheck.md)、[命中与划分](reports/socialmf_recheck.json) |
+| 审核与容错 | [离线对照](scripts/exp_moderation.py)、[异常模拟](scripts/check_moderation.py) | [200 条消息](reports/moderation_comparison.json)、[逐条证据](reports/moderation_samples.jsonl)、[9 个场景](reports/moderation_cases.json) |
+| 推荐接口 | [顺序压测](scripts/bench_recommend.py)、[配对检查](scripts/compare_recommend_perf.py) | [P95 分解](reports/perf_comparison.md)、[对照](reports/perf_control.json)、[优化](reports/perf_optimized.json) |
 
-[纯文本报告](reports/审核模块实验报告.txt) · [对比指标](reports/moderation_comparison.json) · [逐条结果](reports/moderation_samples.jsonl) · [发布场景](reports/moderation_cases.json)
+单独运行生成脚本会写入对应数据或报告。课程入口 python ml/train.py --all 使用当前代码和原有按行划分流程。它的数字与原始工程、按原文分组的最终结果分开解释。历史基线由 scripts/verify_snapshots.py 读取 Git 版本。第三批审核日志保留采集时的编号，脚本按文件对象读取原始客户端和文本，可用 d182a52 核对。
 
-## 3. 目录
+## 模型与性能设置
 
+默认 LLM_BACKEND 为 mock，审核使用离线规则。切换模型时可在启动前设置 LLM_BACKEND、LLM_BASE_URL、LLM_MODEL 和 LLM_API_KEY。内置配置见 [ml/llm_client.py](ml/llm_client.py)。自建模型服务与网页服务请使用不同端口。真实密钥仅在本机配置。
+
+```bash
+LLM_BACKEND=ollama LLM_MODEL=qwen2.5:7b python app/main.py
+LLM_BACKEND=local LLM_BASE_URL=http://127.0.0.1:9000/v1 LLM_MODEL=Qwen2.5-7B-Instruct python app/main.py
 ```
-ml/data.py          数据加载、矩阵构建、切分
-ml/supervised.py    逻辑回归 / KNN / 高斯朴素贝叶斯 / CART 决策树
-ml/cluster.py       K-Means 与轮廓系数
-ml/recommend.py     Popularity / ItemKNN / MF / SocialMF 与 P@K、R@K、冷启动指标
-ml/moderation.py    离线规则、证据提取及 JSON 校验
-ml/llm_client.py    国内开源大模型统一调用层（mock / local / ollama / dashscope / deepseek / zhipu）
-ml/train.py         基线实验入口
-app/main.py         FastAPI 后端（登录 / 发布 / 推荐流 / 审核记录）
-app/static/         前端页面
-scripts/gen_data.py 数据生成
-reports/            基线实验结果（JSON + Markdown）
-docs/实验任务书.md   任务书源文件
-```
 
-## 4. 注意
-
-- 报告中出现的每个数字，都应能由 `reports/` 下对应脚本与随机种子复现。
-- 代码中若干处实现与注释不一致，属于项目任务的一部分，请自行定位并在报告中说明修正依据。
-- 本项目数据全部由 `scripts/gen_data.py` 合成，禁止替换为公开数据集冒充自建数据。
+以上为两种独立的可选配置，需先启动相应模型服务。正式实验使用 mock。REC_OPTIMIZED=0 与 1 均保留缓存，区别在于缓存未命中时的评分和解释方式。原始计时来自相同请求窗口下的离线对照。

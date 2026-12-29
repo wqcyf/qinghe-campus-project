@@ -1,3 +1,3 @@
 numpy>=1.24
 fastapi>=0.110
-uvicorn>=0.27matplotlib>=3.8  # 实验绘图(exp_logreg_search / exp_kmeans 收敛曲线)
+uvicorn>=0.27
