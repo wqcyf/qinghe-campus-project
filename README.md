@@ -1,6 +1,8 @@
-# 青禾校园
+# 人工智能项目
 
-面向校园社群的大模型推荐与内容审核平台设计与优化。项目使用课程脚本生成的合成数据，支持离线运行。复现实验需要完整 Git 历史，请保留 `.git` 目录。
+青禾校园是面向校园社群的大模型推荐与内容审核平台。项目使用课程脚本生成的合成数据，支持离线运行。复现实验需要完整 Git 历史，请保留 `.git` 目录。
+
+[主分支提交记录](https://github.com/wqcyf/qinghe-campus-project/commits/main/) · [全部分支](https://github.com/wqcyf/qinghe-campus-project/branches/all) · [实验报告对应版本](https://github.com/wqcyf/qinghe-campus-project/tree/14c2f702f9be34327dc453a9f723311b8c2c1b7b)
 
 [系统设计与接口](docs/系统设计与接口.md) 及 [数据说明](docs/data_spec.md)
 
